@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+export const maxDuration = 30;
+
 interface ChatMessageInput {
   role: 'user' | 'assistant';
   content: string;
@@ -45,10 +49,282 @@ TES RÈGLES PÉDAGOGIQUES :
 - Si l'étudiant bloque sur un exercice, guide-le pas à pas puis donne la solution complète s'il la demande.
 - Si l'étudiant demande un exercice supplémentaire, propose un énoncé clair avec objectifs et commandes vérifiables dans le terminal LinuxLab.`;
 
+const PLACEHOLDER_KEYS = new Set([
+  'MY_GEMINI_API_KEY',
+  'MY_GROQ_API_KEY',
+  'YOUR_API_KEY',
+  'UNDEFINED',
+  'NULL',
+]);
+
+function cleanEnvKey(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  let cleaned = raw.trim();
+  if (
+    (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+    (cleaned.startsWith("'") && cleaned.endsWith("'"))
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  if (!cleaned || PLACEHOLDER_KEYS.has(cleaned.toUpperCase())) {
+    return undefined;
+  }
+  return cleaned;
+}
+
+function getConfiguredKeys() {
+  const groqApiKey = cleanEnvKey(
+    process.env.GROQ_API_KEY ||
+      process.env.GROQ_KEY ||
+      process.env.NEXT_PUBLIC_GROQ_API_KEY
+  );
+  const geminiApiKey = cleanEnvKey(
+    process.env.GEMINI_API_KEY ||
+      process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
+      process.env.GOOGLE_API_KEY ||
+      process.env.NEXT_PUBLIC_GEMINI_API_KEY
+  );
+  return { groqApiKey, geminiApiKey };
+}
+
 function sanitizeString(val: unknown, maxLen: number): string | undefined {
   if (typeof val !== 'string') return undefined;
   const trimmed = val.trim();
   return trimmed ? trimmed.slice(0, maxLen) : undefined;
+}
+
+export async function GET() {
+  const { groqApiKey, geminiApiKey } = getConfiguredKeys();
+  return NextResponse.json({
+    ok: Boolean(groqApiKey || geminiApiKey),
+    groqConfigured: Boolean(groqApiKey),
+    geminiConfigured: Boolean(geminiApiKey),
+    runtime: 'nodejs',
+  });
+}
+
+let cachedGroqModel: string | null = null;
+
+async function discoverGroqChatModel(apiKey: string): Promise<string | null> {
+  try {
+    const res = await fetch('https://api.groq.com/openai/v1/models', {
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        Accept: 'application/json',
+        'User-Agent': 'LinuxLab-App/1.0',
+      },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      data?: Array<{ id?: string; active?: boolean }>;
+    };
+    const candidates = (data.data || [])
+      .map((m) => m.id || '')
+      .filter((id) => {
+        if (!id) return false;
+        const lower = id.toLowerCase();
+        return (
+          !lower.includes('whisper') &&
+          !lower.includes('tts') &&
+          !lower.includes('guard') &&
+          !lower.includes('safeguard') &&
+          !lower.includes('orpheus') &&
+          !lower.includes('playai')
+        );
+      });
+
+    const preferredOrder = [
+      'llama-3.3-70b-versatile',
+      'openai/gpt-oss-120b',
+      'meta-llama/llama-4-scout-17b-16e-instruct',
+      'meta-llama/llama-4-maverick-17b-128e-instruct',
+      'qwen/qwen3-32b',
+      'openai/gpt-oss-20b',
+      'llama-3.1-8b-instant',
+    ];
+    for (const pref of preferredOrder) {
+      if (candidates.includes(pref)) return pref;
+    }
+    return candidates[0] || null;
+  } catch {
+    return null;
+  }
+}
+
+async function callGroq(
+  apiKey: string,
+  systemPrompt: string,
+  messages: ChatMessageInput[]
+): Promise<{ reply?: string; error?: string; status?: number }> {
+  const tried = new Set<string>();
+  const initialQueue = [
+    cachedGroqModel || 'llama-3.3-70b-versatile',
+    'llama-3.3-70b-versatile',
+    'openai/gpt-oss-120b',
+  ];
+
+  let lastStatus = 502;
+  let lastMessage = 'Erreur temporaire du service Groq.';
+  let discoveredOnce = false;
+
+  for (let i = 0; i < initialQueue.length; i++) {
+    const model = initialQueue[i];
+    if (!model || tried.has(model)) continue;
+    tried.add(model);
+
+    try {
+      const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+          'User-Agent': 'LinuxLab-App/1.0',
+        },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: 'system', content: systemPrompt }, ...messages],
+          temperature: 0.4,
+          max_tokens: 1600,
+        }),
+        signal: AbortSignal.timeout(8500),
+      });
+
+      if (groqRes.ok) {
+        const data = (await groqRes.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+        const reply = data.choices?.[0]?.message?.content?.trim();
+        if (reply) {
+          cachedGroqModel = model;
+          return { reply };
+        }
+      }
+
+      lastStatus = groqRes.status;
+      const errBody = await groqRes.text().catch(() => '');
+      let parsedMsg = '';
+      try {
+        const errJson = JSON.parse(errBody) as { error?: { message?: string } };
+        parsedMsg = errJson.error?.message || '';
+      } catch {
+        parsedMsg = errBody.slice(0, 140);
+      }
+
+      if (groqRes.status === 401) {
+        return {
+          status: 401,
+          error:
+            'Clé GROQ_API_KEY refusée par Groq (401). Vérifiez la variable GROQ_API_KEY dans Vercel sans guillemets puis redéployez.',
+        };
+      }
+
+      lastMessage = parsedMsg
+        ? `Groq (${groqRes.status}, ${model}) : ${parsedMsg}`
+        : `Erreur Groq (HTTP ${groqRes.status}, ${model}).`;
+
+      if ((groqRes.status === 400 || groqRes.status === 404) && !discoveredOnce) {
+        discoveredOnce = true;
+        cachedGroqModel = null;
+        const found = await discoverGroqChatModel(apiKey);
+        if (found && !tried.has(found)) {
+          initialQueue.push(found);
+        }
+      }
+
+      if (![400, 404, 429, 500, 502, 503].includes(groqRes.status)) {
+        break;
+      }
+    } catch (err) {
+      lastStatus = 504;
+      lastMessage =
+        err instanceof Error && err.name === 'TimeoutError'
+          ? 'Délai dépassé lors de la connexion à Groq.'
+          : 'Impossible de joindre Groq pour le moment.';
+    }
+  }
+
+  return { status: lastStatus, error: lastMessage };
+}
+
+async function callGemini(
+  apiKey: string,
+  systemPrompt: string,
+  messages: ChatMessageInput[]
+): Promise<{ reply?: string; error?: string; status?: number }> {
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+
+  const contents = messages.map((m) => ({
+    role: m.role === 'assistant' ? 'model' : 'user',
+    parts: [{ text: m.content }],
+  }));
+
+  const modelsToTry = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite', 'gemini-2.5-flash'];
+  let lastErrorMsg = 'Impossible de joindre Gemini pour le moment.';
+  let lastStatus = 502;
+
+  for (const model of modelsToTry) {
+    try {
+      const supportsThinkingLevel =
+        model.startsWith('gemini-4-') || model.startsWith('gemini-3-');
+      const response = await ai.models.generateContent({
+        model,
+        contents,
+        config: {
+          systemInstruction: systemPrompt,
+          ...(supportsThinkingLevel
+            ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+            : {}),
+        },
+      });
+
+      const reply = response.text?.trim();
+      if (reply) {
+        return { reply };
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      lastErrorMsg = msg;
+      const lower = msg.toLowerCase();
+
+      if (lower.includes('api_key_invalid') || lower.includes('api key not valid') || lower.includes('401')) {
+        return {
+          status: 401,
+          error: 'Clé GEMINI_API_KEY invalide. Vérifiez la variable GEMINI_API_KEY dans Vercel.',
+        };
+      }
+      if (lower.includes('not_found') || lower.includes('404') || lower.includes('not found')) {
+        lastStatus = 404;
+        continue;
+      }
+      if (lower.includes('429') || lower.includes('resource_exhausted')) {
+        lastStatus = 429;
+        lastErrorMsg = 'Quota Gemini temporairement dépassé (429).';
+        continue;
+      }
+      if (
+        lower.includes('503') ||
+        lower.includes('500') ||
+        lower.includes('unavailable') ||
+        lower.includes('overloaded') ||
+        lower.includes('high demand')
+      ) {
+        lastStatus = 503;
+        continue;
+      }
+      break;
+    }
+  }
+
+  return { status: lastStatus, error: lastErrorMsg };
 }
 
 export async function POST(req: NextRequest) {
@@ -63,7 +339,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Aucun message fourni.' }, { status: 400 });
   }
 
-  // Strictly validate & bound conversation history (block client 'system' role injection)
   const sanitizedMessages: ChatMessageInput[] = [];
   for (const item of body.messages.slice(-16)) {
     if (!item || typeof item !== 'object') continue;
@@ -84,7 +359,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Sanitize optional workspace context
   const rawCtx = (body.context && typeof body.context === 'object' ? body.context : {}) as Record<
     string,
     unknown
@@ -113,94 +387,43 @@ export async function POST(req: NextRequest) {
       ? `${SYSTEM_PROMPT}\n\nCONTEXTE ACTUEL DE L'ÉTUDIANT DANS LINUXLAB :\n${contextLines.join('\n')}`
       : SYSTEM_PROMPT;
 
-  const groqApiKey = process.env.GROQ_API_KEY?.trim();
-  const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
+  const { groqApiKey, geminiApiKey } = getConfiguredKeys();
 
-  // 1. Primary path: Groq API when GROQ_API_KEY is configured in environment secrets
+  let groqError: string | undefined;
+  let groqStatus = 502;
+
   if (groqApiKey) {
-    try {
-      const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${groqApiKey}`,
-        },
-        body: JSON.stringify({
-          model: 'llama-3.3-70b-versatile',
-          messages: [{ role: 'system', content: fullSystemPrompt }, ...sanitizedMessages],
-          temperature: 0.4,
-          max_tokens: 1800,
-        }),
-        signal: AbortSignal.timeout(20000),
-      });
-
-      if (groqRes.ok) {
-        const data = (await groqRes.json()) as {
-          choices?: Array<{ message?: { content?: string } }>;
-        };
-        const reply = data.choices?.[0]?.message?.content?.trim();
-        if (reply) {
-          return NextResponse.json({ reply, provider: 'groq' });
-        }
-      }
-      // If Groq failed and no Gemini fallback exists, report clear status
-      if (!geminiApiKey) {
-        return NextResponse.json(
-          {
-            error:
-              groqRes.status === 401
-                ? 'Clé GROQ_API_KEY refusée par Groq. Vérifiez la clé dans Settings → Secrets.'
-                : 'Erreur temporaire du service Groq.',
-          },
-          { status: groqRes.status === 401 ? 401 : 502 }
-        );
-      }
-    } catch {
-      if (!geminiApiKey) {
-        return NextResponse.json(
-          { error: 'Impossible de joindre Groq pour le moment.' },
-          { status: 504 }
-        );
-      }
+    const groqResult = await callGroq(groqApiKey, fullSystemPrompt, sanitizedMessages);
+    if (groqResult.reply) {
+      return NextResponse.json({ reply: groqResult.reply, provider: 'groq' });
     }
+    groqError = groqResult.error;
+    groqStatus = groqResult.status || 502;
   }
 
-  // 2. Built-in server-side fallback via GEMINI_API_KEY so Lia responds immediately in preview
   if (geminiApiKey) {
-    try {
-      const ai = new GoogleGenAI({ apiKey: geminiApiKey });
-      const contents = sanitizedMessages.map((m) => ({
-        role: m.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: m.content }],
-      }));
-
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents,
-        config: {
-          systemInstruction: fullSystemPrompt,
-          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-        },
-      });
-
-      const reply = response.text?.trim();
-      if (!reply) {
-        return NextResponse.json({ error: 'Réponse vide reçue du modèle.' }, { status: 502 });
-      }
-
-      return NextResponse.json({ reply, provider: 'gemini' });
-    } catch {
-      return NextResponse.json(
-        { error: 'Impossible de joindre l’assistant IA pour le moment.' },
-        { status: 502 }
-      );
+    const geminiResult = await callGemini(geminiApiKey, fullSystemPrompt, sanitizedMessages);
+    if (geminiResult.reply) {
+      return NextResponse.json({ reply: geminiResult.reply, provider: 'gemini' });
     }
+    return NextResponse.json(
+      {
+        error: groqError
+          ? `${groqError} (Secours Gemini : ${geminiResult.error})`
+          : geminiResult.error || 'Erreur lors de la réponse Gemini.',
+      },
+      { status: groqError ? groqStatus : geminiResult.status || 502 }
+    );
+  }
+
+  if (groqError) {
+    return NextResponse.json({ error: groqError }, { status: groqStatus });
   }
 
   return NextResponse.json(
     {
       error:
-        'Aucune clé API configurée sur le serveur. Ajoutez GROQ_API_KEY (ou GEMINI_API_KEY) dans Settings → Secrets.',
+        'Aucune clé API détectée côté serveur (GROQ_API_KEY ou GEMINI_API_KEY). Ajoutez-la dans Vercel → Settings → Environment Variables (Production & Preview) puis redéployez.',
     },
     { status: 503 }
   );
