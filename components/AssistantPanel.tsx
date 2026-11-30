@@ -261,40 +261,41 @@ export default function AssistantPanel({
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ type: 'spring', damping: 28, stiffness: 280 }}
-            className="flex h-full w-full max-w-lg flex-col border-l border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
+            className="flex h-[100dvh] w-full sm:max-w-lg flex-col border-l border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-900"
           >
             {/* Header */}
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-900 text-sky-400 dark:bg-sky-500/15">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-3 sm:px-5 sm:py-4 dark:border-slate-800">
+              <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-sky-400 dark:bg-sky-500/15">
                   <Sparkles className="h-4 w-4" />
                 </div>
-                <div>
-                  <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
+                <div className="min-w-0">
+                  <h2 className="truncate font-display text-sm font-bold text-slate-900 sm:text-base dark:text-slate-100">
                     Lia — Expert GNU/Linux
                   </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <p className="truncate text-xs text-slate-500 dark:text-slate-400">
                     Contexte : {context.currentUser}@linuxlab · {context.currentCwd}
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1">
                 <kbd className="hidden sm:inline-flex items-center rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
                   Ctrl+K
                 </kbd>
                 <button
                   type="button"
                   onClick={onResetChat}
-                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                   title="Nouvelle discussion"
+                  aria-label="Nouvelle discussion"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
                   onClick={onClose}
-                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                   aria-label="Fermer Lia"
                 >
                   <X className="h-5 w-5" />
@@ -305,7 +306,7 @@ export default function AssistantPanel({
             {/* Messages Area */}
             <div
               ref={listRef}
-              className="terminal-scroll flex-1 space-y-4 overflow-y-auto bg-slate-50/70 p-5 dark:bg-slate-950/70"
+              className="terminal-scroll flex-1 space-y-3.5 overflow-y-auto bg-slate-50/70 p-3.5 sm:space-y-4 sm:p-5 dark:bg-slate-950/70"
             >
               {messages.map((m) => (
                 <div
@@ -313,14 +314,14 @@ export default function AssistantPanel({
                   className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
                 >
                   <div
-                    className={`max-w-[90%] rounded-xl px-4 py-3 ${
+                    className={`min-w-0 max-w-[92%] rounded-xl px-3.5 py-2.5 sm:max-w-[90%] sm:px-4 sm:py-3 ${
                       m.role === 'user'
                         ? 'bg-sky-600 text-sm text-white'
                         : 'border border-slate-200 bg-white text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100'
                     }`}
                   >
                     {m.role === 'user' ? (
-                      <p className="whitespace-pre-wrap leading-relaxed">{m.content}</p>
+                      <p className="whitespace-pre-wrap break-words leading-relaxed">{m.content}</p>
                     ) : (
                       <SafeMessageRenderer
                         content={m.content}
@@ -343,23 +344,23 @@ export default function AssistantPanel({
               {errorMsg && (
                 <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-200">
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
-                  <span>{errorMsg}</span>
+                  <span className="min-w-0 break-words">{errorMsg}</span>
                 </div>
               )}
             </div>
 
             {/* Quick Prompts */}
-            <div className="border-t border-slate-100 bg-white px-4 py-2.5 dark:border-slate-800 dark:bg-slate-900">
-              <div className="flex gap-1.5 overflow-x-auto pb-1">
+            <div className="border-t border-slate-100 bg-white px-3.5 py-2 sm:px-4 sm:py-2.5 dark:border-slate-800 dark:bg-slate-900">
+              <div className="terminal-scroll flex gap-1.5 overflow-x-auto pb-1">
                 {quickPrompts.map((qp) => (
                   <button
                     key={qp}
                     type="button"
                     disabled={loading}
                     onClick={() => onSendMessage(qp)}
-                    className="shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-sky-300 hover:bg-sky-50 hover:text-sky-800 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-sky-500 dark:hover:bg-sky-950/50 dark:hover:text-sky-300"
+                    className="shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-sky-300 hover:bg-sky-50 hover:text-sky-800 disabled:opacity-50 sm:py-1 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-sky-500 dark:hover:bg-sky-950/50 dark:hover:text-sky-300"
                   >
-                    {qp.length > 48 ? qp.slice(0, 48) + '…' : qp}
+                    {qp.length > 44 ? qp.slice(0, 44) + '…' : qp}
                   </button>
                 ))}
               </div>
@@ -368,7 +369,7 @@ export default function AssistantPanel({
             {/* Input Form */}
             <form
               onSubmit={handleSubmit}
-              className="flex items-end gap-2 border-t border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+              className="flex items-end gap-2 border-t border-slate-200 bg-white p-3 pb-safe sm:p-4 dark:border-slate-800 dark:bg-slate-900"
             >
               <textarea
                 ref={textareaRef}
@@ -376,13 +377,13 @@ export default function AssistantPanel({
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Posez une question sur n'importe quelle commande (pwd, find, awk, chmod...), notion ou erreur..."
-                className="flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-800"
+                placeholder="Posez une question sur n'importe quelle commande Linux..."
+                className="min-w-0 flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-base text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none sm:px-3.5 sm:py-2.5 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-800"
               />
               <button
                 type="submit"
                 disabled={loading || !input.trim()}
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-600 text-white transition-colors hover:bg-sky-700 disabled:cursor-not-allowed disabled:bg-slate-300 dark:disabled:bg-slate-700"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-600 text-white transition-colors hover:bg-sky-700 disabled:cursor-not-allowed disabled:bg-slate-300 sm:h-10 sm:w-10 dark:disabled:bg-slate-700"
                 aria-label="Envoyer"
               >
                 <Send className="h-4 w-4" />

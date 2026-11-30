@@ -134,36 +134,36 @@ export default function SimulatorsView({
     <div
       className={
         isFullscreen
-          ? 'fixed inset-0 z-50 flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950'
-          : 'space-y-6'
+          ? 'fixed inset-0 z-50 flex h-[100dvh] w-full flex-col overflow-hidden bg-slate-50 dark:bg-slate-950'
+          : 'space-y-5 sm:space-y-6'
       }
     >
       {/* Lab Switcher */}
       <div
         className={
           isFullscreen
-            ? 'border-b border-slate-200 bg-white px-6 py-4 transition-colors dark:border-slate-800 dark:bg-slate-900'
+            ? 'border-b border-slate-200 bg-white px-4 py-3 transition-colors sm:px-6 sm:py-4 dark:border-slate-800 dark:bg-slate-900'
             : 'rounded-xl border border-slate-200 bg-white p-4 transition-colors dark:border-slate-800 dark:bg-slate-900'
         }
       >
         <div
-          className={`flex flex-wrap items-center justify-between gap-4 ${
+          className={`flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4 ${
             isFullscreen ? 'mx-auto max-w-7xl' : ''
           }`}
         >
           <div>
-            <h2 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
+            <h2 className="font-display text-lg font-bold text-slate-900 sm:text-xl dark:text-slate-100">
               Simulateurs Interactifs GNU/Linux
             </h2>
-            <p className="text-sm text-slate-600 dark:text-slate-300">
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
               Visualisez et calculez instantanément les mécanismes clés évalués en examen.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="terminal-scroll flex items-center gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
             <button
               type="button"
               onClick={() => setActiveLab('permissions')}
-              className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors ${
+              className={`inline-flex min-h-[38px] shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors sm:px-3.5 sm:py-2 ${
                 activeLab === 'permissions'
                   ? 'border-sky-600 bg-sky-600 text-white'
                   : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
@@ -175,7 +175,7 @@ export default function SimulatorsView({
             <button
               type="button"
               onClick={() => setActiveLab('inodes')}
-              className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors ${
+              className={`inline-flex min-h-[38px] shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors sm:px-3.5 sm:py-2 ${
                 activeLab === 'inodes'
                   ? 'border-sky-600 bg-sky-600 text-white'
                   : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
@@ -187,7 +187,7 @@ export default function SimulatorsView({
             <button
               type="button"
               onClick={() => setActiveLab('passwd')}
-              className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors ${
+              className={`inline-flex min-h-[38px] shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors sm:px-3.5 sm:py-2 ${
                 activeLab === 'passwd'
                   ? 'border-sky-600 bg-sky-600 text-white'
                   : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
@@ -199,7 +199,7 @@ export default function SimulatorsView({
             <button
               type="button"
               onClick={() => setIsFullscreen((prev) => !prev)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+              className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors sm:py-2 ${
                 isFullscreen
                   ? 'border-slate-900 bg-slate-900 text-white hover:bg-slate-800 dark:border-sky-500 dark:bg-sky-600 dark:hover:bg-sky-500'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
@@ -213,13 +213,13 @@ export default function SimulatorsView({
         </div>
       </div>
 
-      <div className={isFullscreen ? 'terminal-scroll flex-1 overflow-y-auto p-6' : ''}>
-        <div className={isFullscreen ? 'mx-auto max-w-7xl space-y-6' : 'space-y-6'}>
+      <div className={isFullscreen ? 'terminal-scroll flex-1 overflow-y-auto p-4 sm:p-6' : ''}>
+        <div className={isFullscreen ? 'mx-auto max-w-7xl space-y-5 sm:space-y-6' : 'space-y-5 sm:space-y-6'}>
 
       {/* LAB 1: Permissions & Umask */}
       {activeLab === 'permissions' && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="lg:col-span-7 rounded-xl border border-slate-200 bg-white p-6 space-y-6 transition-colors dark:border-slate-800 dark:bg-slate-900">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:gap-6">
+          <div className="lg:col-span-7 min-w-0 rounded-xl border border-slate-200 bg-white p-4 space-y-5 transition-colors sm:p-6 sm:space-y-6 dark:border-slate-800 dark:bg-slate-900">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
               <div>
                 <h3 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
@@ -345,13 +345,13 @@ export default function SimulatorsView({
 
             {/* Result Banner */}
             <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-slate-900 p-4 text-white dark:border dark:border-slate-800 dark:bg-slate-950">
-              <div className="space-y-1">
+              <div className="min-w-0 space-y-1">
                 <div className="text-[11px] uppercase tracking-wider text-slate-400">
                   Résultat ls -l & commande équivalente
                 </div>
-                <div className="flex flex-wrap items-baseline gap-4 font-mono">
-                  <span className="text-xl font-bold text-emerald-400">{rwxString}</span>
-                  <span className="text-lg font-bold text-sky-400 tabular-nums">
+                <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 font-mono">
+                  <span className="text-lg font-bold text-emerald-400 sm:text-xl">{rwxString}</span>
+                  <span className="break-all text-base font-bold text-sky-400 tabular-nums sm:text-lg">
                     chmod {octalString} {targetType === 'dir' ? '~/Dossier1' : '~/app.php'}
                   </span>
                 </div>
@@ -498,24 +498,24 @@ export default function SimulatorsView({
 
       {/* LAB 2: Inodes & Hard vs Symbolic Links */}
       {activeLab === 'inodes' && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          <div className="lg:col-span-6 rounded-xl border border-slate-200 bg-white p-6 space-y-5 transition-colors dark:border-slate-800 dark:bg-slate-900">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4 dark:border-slate-800">
-              <div>
-                <h3 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:gap-6">
+          <div className="lg:col-span-6 min-w-0 rounded-xl border border-slate-200 bg-white p-4 space-y-5 transition-colors sm:p-6 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
+              <div className="min-w-0">
+                <h3 className="font-display text-base font-bold text-slate-900 sm:text-lg dark:text-slate-100">
                   Calculateur des 13 Pointeurs d’Inode (ext2)
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   Adresses sur 4 octets · 10 directs + 1 simple + 1 double + 1 triple indirect
                 </p>
               </div>
-              <div className="flex gap-1.5">
+              <div className="flex shrink-0 gap-1.5">
                 {([1, 2, 4] as const).map((sz) => (
                   <button
                     key={sz}
                     type="button"
                     onClick={() => setBlockKb(sz)}
-                    className={`rounded-md border px-2.5 py-1 font-mono text-xs font-semibold ${
+                    className={`rounded-md border px-2.5 py-1.5 font-mono text-xs font-semibold ${
                       blockKb === sz
                         ? 'border-sky-600 bg-sky-600 text-white'
                         : 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
@@ -536,7 +536,7 @@ export default function SimulatorsView({
               ].map((row) => (
                 <div
                   key={row.label}
-                  className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-800/50"
+                  className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-800/50"
                 >
                   <span className="font-medium text-slate-700 dark:text-slate-300">{row.label}</span>
                   <span className="font-mono font-semibold text-slate-900 tabular-nums dark:text-slate-100">
@@ -557,7 +557,7 @@ export default function SimulatorsView({
                   {maxSizeGb.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} Go
                 </div>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <div className="text-right font-mono text-xs text-slate-400 tabular-nums">
                   {ptrsPerBlock} pointeurs / bloc
                 </div>
@@ -579,7 +579,7 @@ export default function SimulatorsView({
           </div>
 
           {/* Hard vs Soft link interactive simulation */}
-          <div className="lg:col-span-6 rounded-xl border border-slate-200 bg-white p-6 space-y-5 transition-colors dark:border-slate-800 dark:bg-slate-900">
+          <div className="lg:col-span-6 min-w-0 rounded-xl border border-slate-200 bg-white p-4 space-y-5 transition-colors sm:p-6 dark:border-slate-800 dark:bg-slate-900">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
               <div>
                 <h3 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
@@ -663,23 +663,23 @@ export default function SimulatorsView({
 
       {/* LAB 3: /etc/passwd Inspector */}
       {activeLab === 'passwd' && (
-        <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-6 transition-colors dark:border-slate-800 dark:bg-slate-900">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-5 transition-colors sm:p-6 sm:space-y-6 dark:border-slate-800 dark:bg-slate-900">
           <div>
-            <h3 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
+            <h3 className="font-display text-base font-bold text-slate-900 sm:text-lg dark:text-slate-100">
               Anatomie interactive d’une ligne de /etc/passwd
             </h3>
-            <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-300">
+            <p className="mt-0.5 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
               Cliquez sur chacun des 7 champs séparés par deux-points (:) pour afficher sa signification exacte.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-900 p-4 font-mono text-sm sm:text-base dark:border dark:border-slate-800 dark:bg-slate-950">
+          <div className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-900 p-3 font-mono text-xs sm:p-4 sm:text-base dark:border dark:border-slate-800 dark:bg-slate-950">
             {PASSWD_FIELDS.map((field, idx) => (
               <React.Fragment key={field.title}>
                 <button
                   type="button"
                   onClick={() => setSelectedFieldIdx(idx)}
-                  className={`rounded-md px-2 py-1 transition-colors ${
+                  className={`min-h-[34px] rounded-md px-2 py-1 transition-colors sm:min-h-0 ${
                     selectedFieldIdx === idx
                       ? 'bg-sky-600 text-white font-bold'
                       : 'text-slate-200 hover:bg-slate-800'
@@ -694,7 +694,7 @@ export default function SimulatorsView({
             ))}
           </div>
 
-          <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-5 dark:border-sky-800/60 dark:bg-sky-950/30">
+          <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-4 sm:p-5 dark:border-sky-800/60 dark:bg-sky-950/30">
             <h4 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
               {PASSWD_FIELDS[selectedFieldIdx].title}
             </h4>

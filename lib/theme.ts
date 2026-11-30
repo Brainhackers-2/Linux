@@ -8,13 +8,13 @@ const STORAGE_KEY = 'linuxlab-theme';
 const listeners = new Set<() => void>();
 
 function readStoredTheme(): ThemeMode {
-  if (typeof window === 'undefined') return 'light';
+  if (typeof window === 'undefined') return 'dark';
   try {
     const saved = window.localStorage.getItem(STORAGE_KEY);
     if (saved === 'dark' || saved === 'light') return saved;
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    return 'dark';
   } catch {
-    return 'light';
+    return 'dark';
   }
 }
 
@@ -60,7 +60,7 @@ export function useThemeMode(): [ThemeMode, () => void] {
   const theme = useSyncExternalStore<ThemeMode>(
     subscribe,
     readStoredTheme,
-    () => 'light'
+    () => 'dark'
   );
 
   const toggleTheme = () => {

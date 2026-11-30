@@ -64,6 +64,12 @@ export interface UserSessionFrame {
   home: string;
 }
 
+export interface ModifiedFileRecord {
+  path: string;
+  action: 'créé' | 'modifié' | 'droits' | 'supprimé';
+  at: string;
+}
+
 export interface VfsState {
   root: VfsNode;
   cwd: string;
@@ -81,6 +87,7 @@ export interface VfsState {
   sessionStack: UserSessionFrame[];
   sudoAuthenticated: boolean;
   pendingAuth: PendingAuthState | null;
+  recentModifiedFiles: ModifiedFileRecord[];
 }
 
 export interface CommandResult {
@@ -120,6 +127,7 @@ export function cloneVfs(state: VfsState): VfsState {
     sessionStack: state.sessionStack.map((s) => ({ ...s })),
     sudoAuthenticated: state.sudoAuthenticated,
     pendingAuth: state.pendingAuth ? { ...state.pendingAuth } : null,
+    recentModifiedFiles: (state.recentModifiedFiles || []).map((f) => ({ ...f })),
   };
 }
 
@@ -495,6 +503,7 @@ export function createInitialVfs(): VfsState {
     sessionStack: [],
     sudoAuthenticated: false,
     pendingAuth: null,
+    recentModifiedFiles: [],
   };
 
   syncSystemFiles(state);
@@ -3127,8 +3136,92 @@ export function cancelPendingAuth(state: VfsState): CommandResult {
   };
 }
 
+interface VfsNodeSnapshot {
+  type: NodeType;
+  mode: number;
+  owner: string;
+  group: string;
+  content?: string;
+  target?: string;
+}
+
+function collectVfsSnapshot(
+  node: VfsNode,
+  currentPath = '',
+  out = new Map<string, VfsNodeSnapshot>()
+): Map<string, VfsNodeSnapshot> {
+  const fullPath = currentPath || '/';
+  out.set(fullPath, {
+    type: node.type,
+    mode: node.mode,
+    owner: node.owner,
+    group: node.group,
+    content: node.content,
+    target: node.target,
+  });
+  if (node.type === 'dir' && node.children) {
+    for (const child of Object.values(node.children)) {
+      const childPath = currentPath === '' ? `/${child.name}` : `${currentPath}/${child.name}`;
+      collectVfsSnapshot(child, childPath, out);
+    }
+  }
+  return out;
+}
+
+function recordVfsChanges(
+  beforeSnap: Map<string, VfsNodeSnapshot>,
+  afterState: VfsState
+): void {
+  const afterSnap = collectVfsSnapshot(afterState.root);
+  const nowLabel = new Date().toLocaleTimeString('fr-FR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+
+  const changes: ModifiedFileRecord[] = [];
+
+  for (const [path, afterMeta] of afterSnap.entries()) {
+    if (path === '/') continue;
+    const beforeMeta = beforeSnap.get(path);
+    if (!beforeMeta) {
+      changes.push({ path, action: 'créé', at: nowLabel });
+    } else if (
+      beforeMeta.content !== afterMeta.content ||
+      beforeMeta.target !== afterMeta.target ||
+      beforeMeta.type !== afterMeta.type
+    ) {
+      changes.push({ path, action: 'modifié', at: nowLabel });
+    } else if (
+      beforeMeta.mode !== afterMeta.mode ||
+      beforeMeta.owner !== afterMeta.owner ||
+      beforeMeta.group !== afterMeta.group
+    ) {
+      changes.push({ path, action: 'droits', at: nowLabel });
+    }
+  }
+
+  for (const [path] of beforeSnap.entries()) {
+    if (path === '/') continue;
+    if (!afterSnap.has(path)) {
+      changes.push({ path, action: 'supprimé', at: nowLabel });
+    }
+  }
+
+  if (changes.length === 0) return;
+
+  const existing = afterState.recentModifiedFiles || [];
+  const changedPaths = new Set(changes.map((c) => c.path));
+  const merged = [
+    ...changes.reverse(),
+    ...existing.filter((item) => !changedPaths.has(item.path)),
+  ];
+  afterState.recentModifiedFiles = merged.slice(0, 15);
+}
+
 export function executeCommandLine(rawInput: string, state: VfsState): CommandResult {
   const baseState = cloneVfs(state);
+  const beforeSnap = collectVfsSnapshot(baseState.root);
 
   // Handle interactive password challenge before shell parsing or history recording
   if (baseState.pendingAuth) {
@@ -3187,6 +3280,7 @@ export function executeCommandLine(rawInput: string, state: VfsState): CommandRe
           after.env.HOME = savedHome;
           after.env.PS1 = savedPs1;
         }
+        recordVfsChanges(beforeSnap, after);
         return {
           output: res.output,
           error: res.error,
@@ -3231,6 +3325,7 @@ export function executeCommandLine(rawInput: string, state: VfsState): CommandRe
         u.passwordHash = '$6$rounds=5000$updatedHash';
         baseState.userPasswords[auth.targetUser] = password;
         syncSystemFiles(baseState);
+        recordVfsChanges(beforeSnap, baseState);
       }
       return {
         output: `passwd: mot de passe mis à jour avec succès pour ${auth.targetUser}.`,
@@ -3257,7 +3352,9 @@ export function executeCommandLine(rawInput: string, state: VfsState): CommandRe
     input = prev;
   }
 
-  baseState.history.push(input);
+  if (baseState.history[baseState.history.length - 1] !== input) {
+    baseState.history.push(input);
+  }
 
   // Split by ; first
   const seqParts = splitTopLevel(input, ';');
@@ -3292,6 +3389,8 @@ export function executeCommandLine(rawInput: string, state: VfsState): CommandRe
     }
     if (curState.pendingAuth) break;
   }
+
+  recordVfsChanges(beforeSnap, curState);
 
   return {
     output: outputs.filter(Boolean).join('\n'),

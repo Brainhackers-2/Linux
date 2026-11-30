@@ -487,24 +487,24 @@ export default function DuelModal({
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs dark:bg-black/75">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-0 backdrop-blur-xs sm:p-4 dark:bg-black/75">
           <div className="fixed inset-0" onClick={onClose} />
           <motion.div
             initial={{ opacity: 0, scale: 0.98, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.98, y: 8 }}
             transition={{ duration: 0.18 }}
-            className="relative z-10 flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900"
+            className="relative z-10 flex h-[100dvh] w-full flex-col overflow-hidden bg-white shadow-xl sm:h-auto sm:max-h-[90vh] sm:max-w-4xl sm:rounded-2xl sm:border sm:border-slate-200 dark:bg-slate-900 sm:dark:border-slate-800"
           >
             {/* Header */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4 dark:border-slate-800">
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:items-center sm:px-6 sm:py-4 dark:border-slate-800">
+              <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400">
                   <Swords className="h-5 w-5" />
                 </div>
-                <div>
-                  <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
-                    Défi en Duel Linux — Course de 5 Commandes
+                <div className="min-w-0">
+                  <h2 className="font-display text-base font-bold text-slate-900 sm:text-lg dark:text-slate-100">
+                    Défi en Duel Linux — 5 Commandes
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     Tapez les 5 commandes exactement le plus vite possible pour battre votre adversaire.
@@ -514,7 +514,7 @@ export default function DuelModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                 aria-label="Fermer"
               >
                 <X className="h-5 w-5" />
@@ -522,47 +522,47 @@ export default function DuelModal({
             </div>
 
             {/* Mode Tabs */}
-            <div className="flex flex-wrap gap-2 border-b border-slate-100 bg-slate-50/70 px-6 py-3 dark:border-slate-800 dark:bg-slate-900/80">
+            <div className="terminal-scroll flex gap-2 overflow-x-auto border-b border-slate-100 bg-slate-50/70 px-4 py-2.5 sm:flex-wrap sm:overflow-visible sm:px-6 sm:py-3 dark:border-slate-800 dark:bg-slate-900/80">
               <button
                 type="button"
                 onClick={() => handleSelectMode('ai')}
-                className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors sm:px-3.5 ${
                   mode === 'ai'
                     ? 'border-sky-600 bg-sky-600 text-white'
                     : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
                 }`}
               >
                 <Bot className="h-3.5 w-3.5" />
-                <span>Contre l’IA (Temps réel)</span>
+                <span>Contre l’IA</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleSelectMode('online')}
-                className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors sm:px-3.5 ${
                   mode === 'online'
                     ? 'border-sky-600 bg-sky-600 text-white'
                     : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
                 }`}
               >
                 <Users className="h-3.5 w-3.5" />
-                <span>Ami en ligne (Code salle)</span>
+                <span>Ami en ligne</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleSelectMode('local')}
-                className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors sm:px-3.5 ${
                   mode === 'local'
                     ? 'border-sky-600 bg-sky-600 text-white'
                     : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
                 }`}
               >
                 <Monitor className="h-3.5 w-3.5" />
-                <span>Ami sur le même écran (2J)</span>
+                <span>Même écran (2J)</span>
               </button>
             </div>
 
             {/* Body */}
-            <div className="terminal-scroll flex-1 overflow-y-auto p-6 space-y-5">
+            <div className="terminal-scroll flex-1 overflow-y-auto p-4 space-y-5 pb-safe sm:p-6">
               {/* LOBBY */}
               {phase === 'lobby' && (
                 <div className="space-y-5">
@@ -895,7 +895,7 @@ export default function DuelModal({
                   {/* ACTIVE TYPING ARENA */}
                   {phase === 'racing' && activeTargetCmd && (
                     <div className="space-y-4">
-                      <div className="rounded-xl bg-slate-900 p-5 text-white space-y-3 dark:border dark:border-slate-800 dark:bg-slate-950">
+                      <div className="rounded-xl bg-slate-900 p-4 text-white space-y-3 sm:p-5 dark:border dark:border-slate-800 dark:bg-slate-950">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
                           <span>
                             Commande {completedCount + 1}/5 ·{' '}
@@ -912,7 +912,7 @@ export default function DuelModal({
                         </p>
 
                         {/* Character-level live diff preview */}
-                        <div className="rounded-lg border border-slate-800 bg-slate-950/80 px-4 py-3 font-mono text-base sm:text-lg tracking-wide">
+                        <div className="break-all whitespace-pre-wrap rounded-lg border border-slate-800 bg-slate-950/80 px-3.5 py-3 font-mono text-sm tracking-wide sm:px-4 sm:text-lg">
                           <span className="mr-2 text-emerald-400">$</span>
                           {activeTargetCmd.command.split('').map((ch, idx) => {
                             const typedCh = typed[idx];
@@ -932,7 +932,7 @@ export default function DuelModal({
                         </div>
 
                         <form onSubmit={handleCommandSubmit} className="flex items-center gap-2 pt-1">
-                          <span className="font-mono text-sm font-semibold text-emerald-400">
+                          <span className="shrink-0 font-mono text-sm font-semibold text-emerald-400">
                             &gt;
                           </span>
                           <input
@@ -943,16 +943,16 @@ export default function DuelModal({
                               setTyped(e.target.value);
                               if (errorHint) setErrorHint(null);
                             }}
-                            placeholder="Tapez la commande ci-dessus puis Entrée..."
+                            placeholder="Tapez la commande ci-dessus..."
                             spellCheck={false}
                             autoComplete="off"
                             autoCapitalize="off"
                             autoFocus
-                            className="w-full rounded-lg border border-slate-700 bg-slate-800/80 px-3.5 py-2.5 font-mono text-sm text-white placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                            className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-2.5 font-mono text-base text-white placeholder:text-slate-500 focus:border-sky-500 focus:outline-none sm:px-3.5 sm:text-sm"
                           />
                           <button
                             type="submit"
-                            className="shrink-0 rounded-lg bg-sky-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-sky-500"
+                            className="min-h-[42px] shrink-0 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-sky-500 sm:px-4"
                           >
                             Valider
                           </button>

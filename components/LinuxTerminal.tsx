@@ -18,6 +18,9 @@ import {
   ArrowDown,
   Maximize2,
   Minimize2,
+  Volume2,
+  VolumeX,
+  Power,
 } from 'lucide-react';
 import {
   VfsState,
@@ -26,6 +29,8 @@ import {
   getNodeAtPath,
   getAutocompleteSuggestions,
 } from '@/lib/linux/vfs';
+import { useSoundEnabled } from '@/lib/sound';
+import { useVimMode } from '@/lib/settings';
 
 export interface TerminalEntry {
   id: string;
@@ -42,6 +47,7 @@ interface LinuxTerminalProps {
   onCancelAuth?: () => void;
   onClear: () => void;
   onReset: () => void;
+  onCloseSession?: () => void;
   prefillCommand?: string | null;
   onConsumePrefill?: () => void;
   onAskLia?: (question: string, meta?: { title: string; prompt: string }) => void;
@@ -80,6 +86,7 @@ export default function LinuxTerminal({
   onCancelAuth,
   onClear,
   onReset,
+  onCloseSession,
   prefillCommand,
   onConsumePrefill,
   onAskLia,
@@ -89,15 +96,32 @@ export default function LinuxTerminal({
   activePromptBanner,
 }: LinuxTerminalProps) {
   const [input, setInput] = useState('');
-  const [historyIndex, setHistoryIndex] = useState<number>(-1);
+  const [historyCursor, setHistoryCursor] = useState<{
+    index: number;
+    expectedLength: number;
+  } | null>(null);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [showInspector, setShowInspector] = useState(!compact);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [soundEnabled, toggleSound] = useSoundEnabled();
+  const [vimMode] = useVimMode();
+  const [vimSubmode, setVimSubmode] = useState<'insert' | 'normal'>('insert');
 
   const inputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const draftInputRef = useRef<string>('');
+  const vimPendingOpRef = useRef<'d' | 'c' | null>(null);
   const isAuthPending = Boolean(vfs.pendingAuth);
+  const effectiveVimSubmode: 'insert' | 'normal' =
+    vimMode && !isAuthPending ? vimSubmode : 'insert';
+
+  const effectiveHistoryIndex =
+    historyCursor &&
+    historyCursor.expectedLength === vfs.history.length &&
+    historyCursor.index >= 0 &&
+    historyCursor.index < vfs.history.length
+      ? historyCursor.index
+      : -1;
 
   useEffect(() => {
     if (prefillCommand) {
@@ -144,34 +168,61 @@ export default function LinuxTerminal({
     });
   };
 
+  const setCaretPosition = (pos: number) => {
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (el) {
+        el.focus();
+        const clamped = Math.max(0, Math.min(pos, el.value.length));
+        el.setSelectionRange(clamped, clamped);
+      }
+    });
+  };
+
+  const findNextWordStart = (text: string, from: number): number => {
+    let i = from;
+    while (i < text.length && !/\s/.test(text[i])) i++;
+    while (i < text.length && /\s/.test(text[i])) i++;
+    return Math.min(i, text.length);
+  };
+
+  const findPrevWordStart = (text: string, from: number): number => {
+    let i = Math.max(0, from - 1);
+    while (i > 0 && /\s/.test(text[i])) i--;
+    while (i > 0 && !/\s/.test(text[i - 1])) i--;
+    return Math.max(0, i);
+  };
+
   const navigateHistory = (direction: 'up' | 'down') => {
     if (isAuthPending || vfs.history.length === 0) return;
 
     if (direction === 'up') {
-      if (historyIndex === -1) {
+      if (effectiveHistoryIndex === -1) {
         draftInputRef.current = input;
       }
       const nextIdx =
-        historyIndex === -1 ? vfs.history.length - 1 : Math.max(0, historyIndex - 1);
+        effectiveHistoryIndex === -1
+          ? vfs.history.length - 1
+          : Math.max(0, effectiveHistoryIndex - 1);
       const nextVal = vfs.history[nextIdx] || '';
-      setHistoryIndex(nextIdx);
+      setHistoryCursor({ index: nextIdx, expectedLength: vfs.history.length });
       setInput(nextVal);
       setSuggestions([]);
       placeCaretAtEnd(nextVal);
       return;
     }
 
-    if (historyIndex === -1) return;
-    if (historyIndex >= vfs.history.length - 1) {
+    if (effectiveHistoryIndex === -1) return;
+    if (effectiveHistoryIndex >= vfs.history.length - 1) {
       const draft = draftInputRef.current;
-      setHistoryIndex(-1);
+      setHistoryCursor(null);
       setInput(draft);
       setSuggestions([]);
       placeCaretAtEnd(draft);
     } else {
-      const nextIdx = historyIndex + 1;
+      const nextIdx = effectiveHistoryIndex + 1;
       const nextVal = vfs.history[nextIdx] || '';
-      setHistoryIndex(nextIdx);
+      setHistoryCursor({ index: nextIdx, expectedLength: vfs.history.length });
       setInput(nextVal);
       setSuggestions([]);
       placeCaretAtEnd(nextVal);
@@ -179,10 +230,11 @@ export default function LinuxTerminal({
   };
 
   const submitCurrentInput = () => {
+    vimPendingOpRef.current = null;
     if (vfs.pendingAuth) {
       onExecute(input);
       setInput('');
-      setHistoryIndex(-1);
+      setHistoryCursor(null);
       draftInputRef.current = '';
       setSuggestions([]);
       return;
@@ -194,9 +246,12 @@ export default function LinuxTerminal({
     }
     onExecute(cmd);
     setInput('');
-    setHistoryIndex(-1);
+    setHistoryCursor(null);
     draftInputRef.current = '';
     setSuggestions([]);
+    if (vimMode) {
+      setVimSubmode('insert');
+    }
   };
 
   useEffect(() => {
@@ -221,7 +276,7 @@ export default function LinuxTerminal({
         if (vfs.pendingAuth) {
           onExecute(input);
           setInput('');
-          setHistoryIndex(-1);
+          setHistoryCursor(null);
           draftInputRef.current = '';
           setSuggestions([]);
           return;
@@ -230,7 +285,7 @@ export default function LinuxTerminal({
         if (cmd) {
           onExecute(cmd);
           setInput('');
-          setHistoryIndex(-1);
+          setHistoryCursor(null);
           draftInputRef.current = '';
           setSuggestions([]);
         }
@@ -263,6 +318,18 @@ export default function LinuxTerminal({
       return;
     }
 
+    if (vimMode && (e.key === 'Escape' || (e.ctrlKey && e.key === '['))) {
+      e.preventDefault();
+      e.stopPropagation();
+      vimPendingOpRef.current = null;
+      if (effectiveVimSubmode === 'insert') {
+        const pos = inputRef.current?.selectionStart ?? input.length;
+        setVimSubmode('normal');
+        setCaretPosition(Math.max(0, pos - 1));
+      }
+      return;
+    }
+
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
       e.preventDefault();
       submitCurrentInput();
@@ -277,10 +344,189 @@ export default function LinuxTerminal({
       navigateHistory('down');
     } else if (e.ctrlKey && e.key.toLowerCase() === 'c') {
       e.preventDefault();
+      vimPendingOpRef.current = null;
       setInput('');
-      setHistoryIndex(-1);
+      setHistoryCursor(null);
       draftInputRef.current = '';
       setSuggestions([]);
+    } else if (effectiveVimSubmode === 'normal' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const key = e.key;
+      const pos = inputRef.current?.selectionStart ?? input.length;
+
+      if (key === 'Tab') {
+        e.preventDefault();
+        return;
+      }
+
+      if (vimPendingOpRef.current === 'd') {
+        vimPendingOpRef.current = null;
+        e.preventDefault();
+        if (key === 'd') {
+          setInput('');
+          setHistoryCursor(null);
+          draftInputRef.current = '';
+          setSuggestions([]);
+        } else if (key === 'w') {
+          const end = findNextWordStart(input, pos);
+          const nextVal = input.slice(0, pos) + input.slice(end);
+          setInput(nextVal);
+          draftInputRef.current = nextVal;
+          setCaretPosition(Math.min(pos, nextVal.length));
+        } else if (key === '$') {
+          const nextVal = input.slice(0, pos);
+          setInput(nextVal);
+          draftInputRef.current = nextVal;
+          setCaretPosition(Math.max(0, nextVal.length - 1));
+        }
+        return;
+      }
+
+      if (vimPendingOpRef.current === 'c') {
+        vimPendingOpRef.current = null;
+        e.preventDefault();
+        if (key === 'c') {
+          setInput('');
+          setHistoryCursor(null);
+          draftInputRef.current = '';
+          setVimSubmode('insert');
+          setCaretPosition(0);
+        } else if (key === 'w') {
+          const end = findNextWordStart(input, pos);
+          const nextVal = input.slice(0, pos) + input.slice(end);
+          setInput(nextVal);
+          draftInputRef.current = nextVal;
+          setVimSubmode('insert');
+          setCaretPosition(pos);
+        }
+        return;
+      }
+
+      if (key === 'k') {
+        e.preventDefault();
+        navigateHistory('up');
+        return;
+      }
+      if (key === 'j') {
+        e.preventDefault();
+        navigateHistory('down');
+        return;
+      }
+      if (key === 'h') {
+        e.preventDefault();
+        setCaretPosition(Math.max(0, pos - 1));
+        return;
+      }
+      if (key === 'l') {
+        e.preventDefault();
+        setCaretPosition(Math.min(input.length, pos + 1));
+        return;
+      }
+      if (key === '0') {
+        e.preventDefault();
+        setCaretPosition(0);
+        return;
+      }
+      if (key === '^') {
+        e.preventDefault();
+        const firstNonSpace = input.search(/\S|$/);
+        setCaretPosition(firstNonSpace >= 0 ? firstNonSpace : 0);
+        return;
+      }
+      if (key === '$') {
+        e.preventDefault();
+        setCaretPosition(input.length);
+        return;
+      }
+      if (key === 'w') {
+        e.preventDefault();
+        setCaretPosition(findNextWordStart(input, pos));
+        return;
+      }
+      if (key === 'b') {
+        e.preventDefault();
+        setCaretPosition(findPrevWordStart(input, pos));
+        return;
+      }
+      if (key === 'i') {
+        e.preventDefault();
+        setVimSubmode('insert');
+        setCaretPosition(pos);
+        return;
+      }
+      if (key === 'a') {
+        e.preventDefault();
+        setVimSubmode('insert');
+        setCaretPosition(Math.min(input.length, pos + 1));
+        return;
+      }
+      if (key === 'I') {
+        e.preventDefault();
+        setVimSubmode('insert');
+        setCaretPosition(0);
+        return;
+      }
+      if (key === 'A') {
+        e.preventDefault();
+        setVimSubmode('insert');
+        setCaretPosition(input.length);
+        return;
+      }
+      if (key === 'x') {
+        e.preventDefault();
+        if (pos < input.length) {
+          const nextVal = input.slice(0, pos) + input.slice(pos + 1);
+          setInput(nextVal);
+          draftInputRef.current = nextVal;
+          setCaretPosition(Math.min(pos, nextVal.length));
+        }
+        return;
+      }
+      if (key === 'X') {
+        e.preventDefault();
+        if (pos > 0) {
+          const nextVal = input.slice(0, pos - 1) + input.slice(pos);
+          setInput(nextVal);
+          draftInputRef.current = nextVal;
+          setCaretPosition(pos - 1);
+        }
+        return;
+      }
+      if (key === 'd') {
+        e.preventDefault();
+        vimPendingOpRef.current = 'd';
+        return;
+      }
+      if (key === 'D') {
+        e.preventDefault();
+        const nextVal = input.slice(0, pos);
+        setInput(nextVal);
+        draftInputRef.current = nextVal;
+        setCaretPosition(Math.max(0, nextVal.length - 1));
+        return;
+      }
+      if (key === 'c') {
+        e.preventDefault();
+        vimPendingOpRef.current = 'c';
+        return;
+      }
+      if (key === 'C') {
+        e.preventDefault();
+        const nextVal = input.slice(0, pos);
+        setInput(nextVal);
+        draftInputRef.current = nextVal;
+        setVimSubmode('insert');
+        setCaretPosition(nextVal.length);
+        return;
+      }
+      if (key === 'Enter') {
+        e.preventDefault();
+        submitCurrentInput();
+        return;
+      }
+      if (key.length === 1 || key === 'Backspace' || key === 'Delete') {
+        e.preventDefault();
+        return;
+      }
     } else if (e.key === 'Tab') {
       e.preventDefault();
       const matches = getAutocompleteSuggestions(input, vfs);
@@ -313,16 +559,16 @@ export default function LinuxTerminal({
     <div
       className={
         isFullscreen
-          ? 'fixed inset-0 z-50 flex flex-col overflow-hidden bg-white dark:bg-slate-900'
+          ? 'fixed inset-0 z-50 flex h-[100dvh] w-full flex-col overflow-hidden bg-white dark:bg-slate-900'
           : 'flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white transition-colors dark:border-slate-800 dark:bg-slate-900'
       }
     >
       {/* Terminal Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5 dark:border-slate-800 dark:bg-slate-900/90">
-        <div className="flex flex-wrap items-center gap-2">
-          <TerminalIcon className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 sm:px-4 sm:py-2.5 dark:border-slate-800 dark:bg-slate-900/90">
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+          <TerminalIcon className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
           <span
-            className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-[11px] font-semibold ${
+            className={`inline-flex shrink-0 items-center gap-1 rounded border px-2 py-0.5 font-mono text-[11px] font-semibold ${
               vfs.currentUser === 'root'
                 ? 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300'
                 : 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-300'
@@ -331,7 +577,8 @@ export default function LinuxTerminal({
             {vfs.currentUser === 'root' ? (
               <>
                 <ShieldAlert className="h-3 w-3" />
-                <span># root (UID 0)</span>
+                <span># root</span>
+                <span className="hidden sm:inline">(UID 0)</span>
               </>
             ) : (
               <>
@@ -341,12 +588,29 @@ export default function LinuxTerminal({
             )}
           </span>
           <span className="text-xs text-slate-400 dark:text-slate-600">·</span>
-          <span className="font-mono text-xs text-slate-600 truncate max-w-[180px] sm:max-w-xs dark:text-slate-300">
+          <span className="font-mono text-xs text-slate-600 truncate max-w-[120px] sm:max-w-xs dark:text-slate-300">
             {vfs.cwd}
           </span>
+          {vimMode && (
+            <button
+              type="button"
+              onClick={() => {
+                setVimSubmode((m) => (m === 'insert' ? 'normal' : 'insert'));
+                inputRef.current?.focus();
+              }}
+              title="Basculer entre le mode VIM NORMAL et INSERT (raccourci clavier : Échap / i)"
+              className={`hidden sm:inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold transition-colors ${
+                effectiveVimSubmode === 'normal'
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                  : 'border-sky-300 bg-sky-50 text-sky-700 dark:border-sky-700 dark:bg-sky-950/60 dark:text-sky-300'
+              }`}
+            >
+              <span>VIM:{effectiveVimSubmode === 'normal' ? 'NORMAL' : 'INSERT'}</span>
+            </button>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {vfs.currentUser !== 'root' ? (
             <button
               type="button"
@@ -355,11 +619,12 @@ export default function LinuxTerminal({
                 onExecute('su -');
                 inputRef.current?.focus();
               }}
-              className="inline-flex items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-50 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-900/60"
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-50 sm:min-h-0 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-900/60"
               title="Lancer su - pour devenir super-utilisateur (mot de passe : root)"
             >
-              <ShieldAlert className="h-3.5 w-3.5" />
-              <span>Passer root (su -)</span>
+              <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+              <span className="sm:hidden">Root</span>
+              <span className="hidden sm:inline">Passer root (su -)</span>
             </button>
           ) : (
             <button
@@ -369,11 +634,12 @@ export default function LinuxTerminal({
                 onExecute('exit');
                 inputRef.current?.focus();
               }}
-              className="inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-100 disabled:opacity-50 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-900/50"
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-100 disabled:opacity-50 sm:min-h-0 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-900/50"
               title="Quitter la session super-utilisateur (exit)"
             >
-              <LogOut className="h-3.5 w-3.5" />
-              <span>Quitter root (exit)</span>
+              <LogOut className="h-3.5 w-3.5 shrink-0" />
+              <span className="sm:hidden">Quitter root</span>
+              <span className="hidden sm:inline">Quitter root (exit)</span>
             </button>
           )}
           {onAskLia && (
@@ -398,30 +664,32 @@ export default function LinuxTerminal({
                   );
                 }
               }}
-              className="inline-flex items-center gap-1.5 rounded-md border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-700 hover:bg-sky-100 dark:border-sky-800/70 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60"
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-700 hover:bg-sky-100 sm:min-h-0 dark:border-sky-800/70 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60"
               title="Demander à Lia d'expliquer la dernière commande"
             >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>Expliquer</span>
+              <Sparkles className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden sm:inline">Expliquer</span>
             </button>
           )}
           <button
             type="button"
             onClick={() => setShowInspector((prev) => !prev)}
-            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+            className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors sm:min-h-0 ${
               showInspector
                 ? 'border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-800/70 dark:bg-sky-950/60 dark:text-sky-300'
                 : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
             }`}
+            title="Afficher / masquer l'arborescence"
           >
-            <FolderTree className="h-3.5 w-3.5" />
-            <span>Arborescence</span>
+            <FolderTree className="h-3.5 w-3.5 shrink-0" />
+            <span className="hidden sm:inline">Arborescence</span>
           </button>
           <button
             type="button"
             onClick={onClear}
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 sm:min-h-0 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
             title="Effacer l'écran (clear)"
+            aria-label="Effacer le terminal"
           >
             <Trash2 className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Effacer</span>
@@ -429,8 +697,9 @@ export default function LinuxTerminal({
           <button
             type="button"
             onClick={onReset}
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 sm:min-h-0 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
             title="Réinitialiser le système de fichiers"
+            aria-label="Réinitialiser le système de fichiers"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Réinitialiser</span>
@@ -438,10 +707,27 @@ export default function LinuxTerminal({
           <button
             type="button"
             onClick={() => {
+              toggleSound();
+              inputRef.current?.focus();
+            }}
+            className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium transition-colors sm:min-h-0 ${
+              soundEnabled
+                ? 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+                : 'border-slate-200 bg-slate-100 text-slate-400 hover:bg-slate-200 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-500 dark:hover:bg-slate-800'
+            }`}
+            title={soundEnabled ? 'Couper les effets sonores' : 'Activer les effets sonores'}
+            aria-label={soundEnabled ? 'Couper les effets sonores' : 'Activer les effets sonores'}
+            aria-pressed={soundEnabled}
+          >
+            {soundEnabled ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               setIsFullscreen((prev) => !prev);
               requestAnimationFrame(() => inputRef.current?.focus());
             }}
-            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+            className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors sm:min-h-0 ${
               isFullscreen
                 ? 'border-sky-600 bg-sky-600 text-white hover:bg-sky-700'
                 : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
@@ -452,11 +738,26 @@ export default function LinuxTerminal({
             {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
             <span className="hidden sm:inline">{isFullscreen ? 'Quitter plein écran' : 'Plein écran'}</span>
           </button>
+          {onCloseSession && (
+            <button
+              type="button"
+              onClick={() => {
+                if (isFullscreen) setIsFullscreen(false);
+                onCloseSession();
+              }}
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-medium text-rose-700 transition-colors hover:bg-rose-100 sm:min-h-0 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-900/60"
+              title="Fermer le terminal et afficher le récapitulatif de session"
+              aria-label="Fermer le terminal"
+            >
+              <Power className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Fermer</span>
+            </button>
+          )}
         </div>
       </div>
 
       {isFullscreen && activePromptBanner && (
-        <div className="border-b border-slate-200 bg-sky-50/70 px-4 py-2 text-xs text-slate-800 dark:border-slate-800 dark:bg-sky-950/35 dark:text-sky-100">
+        <div className="border-b border-slate-200 bg-sky-50/70 px-3 py-2 text-xs text-slate-800 sm:px-4 dark:border-slate-800 dark:bg-sky-950/35 dark:text-sky-100">
           <span className="font-semibold text-sky-700 dark:text-sky-400">Consigne active : </span>
           <span>{activePromptBanner}</span>
         </div>
@@ -470,15 +771,26 @@ export default function LinuxTerminal({
       >
         {/* Dark Terminal Viewport */}
         <div
-          className={`${showInspector ? 'lg:col-span-8' : ''} flex flex-col bg-slate-900 text-slate-100 dark:bg-slate-950 ${
+          tabIndex={-1}
+          className={`${showInspector ? 'lg:col-span-8' : ''} flex min-w-0 flex-col bg-slate-900 text-slate-100 focus:outline-none dark:bg-slate-950 ${
             isFullscreen ? 'min-h-0 flex-1' : ''
           }`}
           onClick={() => inputRef.current?.focus()}
+          onKeyDown={(e) => {
+            if (e.target === inputRef.current) return;
+            if (e.key === 'ArrowUp' || (vimMode && effectiveVimSubmode === 'normal' && e.key === 'k')) {
+              e.preventDefault();
+              navigateHistory('up');
+            } else if (e.key === 'ArrowDown' || (vimMode && effectiveVimSubmode === 'normal' && e.key === 'j')) {
+              e.preventDefault();
+              navigateHistory('down');
+            }
+          }}
         >
           <div
             ref={scrollRef}
-            className={`terminal-scroll overflow-y-auto p-4 font-mono text-[13px] leading-relaxed ${
-              isFullscreen ? 'flex-1 min-h-0' : compact ? 'h-[400px]' : 'h-[460px]'
+            className={`terminal-scroll overflow-y-auto p-3 font-mono text-xs leading-relaxed sm:p-4 sm:text-[13px] ${
+              isFullscreen ? 'flex-1 min-h-0' : compact ? 'h-[330px] sm:h-[400px]' : 'h-[360px] sm:h-[460px]'
             }`}
           >
             <div className="mb-4 border-b border-slate-800 pb-3 text-xs text-slate-400 space-y-1">
@@ -557,24 +869,26 @@ export default function LinuxTerminal({
             )}
 
             {/* Active Prompt Input or Password Challenge */}
-            <form onSubmit={handleSubmit} className="flex items-center gap-2">
+            <form onSubmit={handleSubmit} className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap">
               {vfs.pendingAuth ? (
                 <>
-                  <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                  <span className="shrink-0 font-semibold text-amber-300">
-                    {vfs.pendingAuth.prompt}
-                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    <span className="font-semibold text-amber-300">
+                      {vfs.pendingAuth.prompt}
+                    </span>
+                  </div>
                   <input
                     ref={inputRef}
                     type="password"
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
                     onKeyDown={handleKeyDown}
-                    placeholder="Mot de passe puis Entrée (Esc annuler)..."
+                    placeholder="Mot de passe puis Entrée..."
                     spellCheck={false}
                     autoComplete="off"
                     autoCapitalize="off"
-                    className="w-full bg-transparent font-mono text-[13px] text-amber-100 placeholder:text-slate-500 focus:outline-none"
+                    className="min-w-[160px] flex-1 bg-transparent font-mono text-base text-amber-100 placeholder:text-slate-500 focus:outline-none sm:text-[13px]"
                   />
                   {onCancelAuth && (
                     <button
@@ -584,9 +898,9 @@ export default function LinuxTerminal({
                         setInput('');
                         onCancelAuth();
                       }}
-                      className="shrink-0 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 font-sans text-[11px] font-medium text-slate-300 hover:border-rose-500 hover:text-rose-300"
+                      className="shrink-0 rounded border border-slate-700 bg-slate-800 px-2.5 py-1 font-sans text-[11px] font-medium text-slate-300 hover:border-rose-500 hover:text-rose-300"
                     >
-                      Annuler (Esc)
+                      Annuler
                     </button>
                   )}
                 </>
@@ -604,18 +918,27 @@ export default function LinuxTerminal({
                     type="text"
                     value={input}
                     onChange={(e) => {
+                      if (effectiveVimSubmode === 'normal') return;
                       setInput(e.target.value);
-                      if (historyIndex !== -1) {
-                        setHistoryIndex(-1);
+                      if (effectiveHistoryIndex !== -1) {
+                        setHistoryCursor(null);
                       }
                       draftInputRef.current = e.target.value;
                     }}
                     onKeyDown={handleKeyDown}
-                    placeholder="Saisissez une commande (Entrée / Ctrl+Entrée, ↑/↓ historique, Tab)..."
+                    placeholder={
+                      effectiveVimSubmode === 'normal'
+                        ? 'VIM NORMAL — h/l curseur · k/j hist · i insérer · dd effacer'
+                        : 'Saisissez une commande...'
+                    }
                     spellCheck={false}
                     autoComplete="off"
                     autoCapitalize="off"
-                    className="w-full bg-transparent font-mono text-[13px] text-slate-100 placeholder:text-slate-500 focus:outline-none"
+                    className={`min-w-[170px] flex-1 bg-transparent font-mono text-base placeholder:text-slate-500 focus:outline-none sm:text-[13px] ${
+                      effectiveVimSubmode === 'normal'
+                        ? 'text-emerald-200 caret-emerald-400'
+                        : 'text-slate-100'
+                    }`}
                   />
                 </>
               )}
@@ -623,9 +946,29 @@ export default function LinuxTerminal({
           </div>
 
           {/* Quick Command Chips & History Navigation */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-slate-950/60 px-3 py-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="mr-1 text-[11px] font-medium text-slate-400">Raccourcis :</span>
+          <div className="flex items-center justify-between gap-2 border-t border-slate-800 bg-slate-950/60 px-3 py-2">
+            <div className="terminal-scroll flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
+              {vimMode && !isAuthPending && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setVimSubmode((m) => (m === 'insert' ? 'normal' : 'insert'));
+                    inputRef.current?.focus();
+                  }}
+                  title="Cliquer pour basculer entre VIM NORMAL (h/j/k/l) et INSERT"
+                  className={`shrink-0 rounded border px-2 py-1 font-mono text-[10px] font-bold transition-colors sm:py-0.5 ${
+                    effectiveVimSubmode === 'normal'
+                      ? 'border-emerald-500/70 bg-emerald-950/80 text-emerald-300'
+                      : 'border-sky-500/60 bg-sky-950/70 text-sky-300'
+                  }`}
+                >
+                  {effectiveVimSubmode === 'normal' ? '-- NORMAL --' : '-- INSERT --'}
+                </button>
+              )}
+              <span className="hidden shrink-0 mr-1 text-[11px] font-medium text-slate-400 sm:inline">
+                Raccourcis :
+              </span>
               {QUICK_CHIPS.map((chip) => (
                 <button
                   key={chip}
@@ -636,44 +979,50 @@ export default function LinuxTerminal({
                     onExecute(chip);
                     inputRef.current?.focus();
                   }}
-                  className="rounded border border-slate-700 bg-slate-800/80 px-2 py-0.5 font-mono text-[11px] text-slate-300 transition-colors hover:border-sky-500 hover:text-sky-300 disabled:opacity-40"
+                  className="shrink-0 rounded border border-slate-700 bg-slate-800/80 px-2.5 py-1 font-mono text-[11px] text-slate-300 transition-colors hover:border-sky-500 hover:text-sky-300 disabled:opacity-40 sm:px-2 sm:py-0.5"
                 >
                   {chip}
                 </button>
               ))}
             </div>
 
-            <div className="flex items-center gap-1">
-              <span className="mr-1 font-mono text-[11px] text-slate-400 tabular-nums">
-                {historyIndex !== -1
-                  ? `Hist. ${historyIndex + 1}/${vfs.history.length}`
+            <div className="flex shrink-0 items-center gap-1">
+              <span
+                className={`mr-1 font-mono text-[11px] tabular-nums ${
+                  effectiveHistoryIndex !== -1
+                    ? 'text-sky-300 font-semibold'
+                    : 'hidden text-slate-400 sm:inline'
+                }`}
+              >
+                {effectiveHistoryIndex !== -1
+                  ? `Hist. ${effectiveHistoryIndex + 1}/${vfs.history.length}`
                   : `Hist. (${vfs.history.length})`}
               </span>
               <button
                 type="button"
-                disabled={isAuthPending || vfs.history.length === 0 || historyIndex === 0}
+                disabled={isAuthPending || vfs.history.length === 0 || effectiveHistoryIndex === 0}
                 onClick={(e) => {
                   e.stopPropagation();
                   navigateHistory('up');
                 }}
-                className="inline-flex h-6 w-6 items-center justify-center rounded border border-slate-700 bg-slate-800/90 text-slate-300 transition-colors hover:border-sky-500 hover:text-sky-300 disabled:opacity-35"
+                className="inline-flex h-8 w-8 items-center justify-center rounded border border-slate-700 bg-slate-800/90 text-slate-300 transition-colors hover:border-sky-500 hover:text-sky-300 disabled:opacity-35 sm:h-6 sm:w-6"
                 title="Commande précédente (Flèche haut ↑)"
                 aria-label="Commande précédente dans l'historique"
               >
-                <ArrowUp className="h-3 w-3" />
+                <ArrowUp className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
               </button>
               <button
                 type="button"
-                disabled={isAuthPending || historyIndex === -1}
+                disabled={isAuthPending || effectiveHistoryIndex === -1}
                 onClick={(e) => {
                   e.stopPropagation();
                   navigateHistory('down');
                 }}
-                className="inline-flex h-6 w-6 items-center justify-center rounded border border-slate-700 bg-slate-800/90 text-slate-300 transition-colors hover:border-sky-500 hover:text-sky-300 disabled:opacity-35"
+                className="inline-flex h-8 w-8 items-center justify-center rounded border border-slate-700 bg-slate-800/90 text-slate-300 transition-colors hover:border-sky-500 hover:text-sky-300 disabled:opacity-35 sm:h-6 sm:w-6"
                 title="Commande suivante (Flèche bas ↓)"
                 aria-label="Commande suivante dans l'historique"
               >
-                <ArrowDown className="h-3 w-3" />
+                <ArrowDown className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
               </button>
             </div>
           </div>
@@ -682,8 +1031,8 @@ export default function LinuxTerminal({
         {/* Live Directory Inspector Sidebar */}
         {showInspector && (
           <aside
-            className={`lg:col-span-4 flex flex-col border-t lg:border-t-0 lg:border-l border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/70 ${
-              isFullscreen ? 'min-h-0 overflow-hidden' : ''
+            className={`lg:col-span-4 flex min-w-0 flex-col border-t lg:border-t-0 lg:border-l border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-900/70 ${
+              isFullscreen ? 'max-h-[32dvh] lg:max-h-none min-h-0 overflow-hidden' : ''
             }`}
           >
             <div className="border-b border-slate-200 px-3.5 py-2.5 dark:border-slate-800">
@@ -702,7 +1051,7 @@ export default function LinuxTerminal({
 
             <div
               className={`terminal-scroll flex-1 overflow-y-auto p-2.5 ${
-                isFullscreen ? 'min-h-0 max-h-none' : 'max-h-[420px]'
+                isFullscreen ? 'min-h-0 max-h-none' : 'max-h-[240px] lg:max-h-[420px]'
               }`}
             >
               {vfs.cwd !== '/' && (

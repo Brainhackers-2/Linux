@@ -18,6 +18,7 @@ import {
   Sparkles,
   ShieldAlert,
   LogOut,
+  Target,
 } from 'lucide-react';
 import { EXERCISE_SERIES } from '@/lib/data/exercises';
 import {
@@ -36,9 +37,12 @@ interface ExercisesWorkbenchProps {
   onCancelAuth?: () => void;
   onClear: () => void;
   onReset: () => void;
+  onCloseSession?: () => void;
   onToggleStepSolved: (stepId: string) => void;
   onAskLia: (question: string, exerciseMeta?: { title: string; prompt: string }) => void;
   disableGlobalShortcuts?: boolean;
+  trainingMode: boolean;
+  onToggleTrainingMode?: () => void;
 }
 
 type WorkbenchMode = 'series' | 'drill';
@@ -52,16 +56,21 @@ export default function ExercisesWorkbench({
   onCancelAuth,
   onClear,
   onReset,
+  onCloseSession,
   onToggleStepSolved,
   onAskLia,
   disableGlobalShortcuts = false,
+  trainingMode,
+  onToggleTrainingMode,
 }: ExercisesWorkbenchProps) {
   const [mode, setMode] = useState<WorkbenchMode>('series');
 
   // Series mode state
   const [selectedSeriesId, setSelectedSeriesId] = useState<string>(EXERCISE_SERIES[0].id);
+  const [focusedStepId, setFocusedStepId] = useState<string | null>(null);
   const [openHints, setOpenHints] = useState<Record<string, boolean>>({});
   const [openSolutions, setOpenSolutions] = useState<Record<string, boolean>>({});
+  const [seriesFailedAttempts, setSeriesFailedAttempts] = useState<Record<string, number>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Drill mode state (high-repetition / endless)
@@ -70,6 +79,7 @@ export default function ExercisesWorkbench({
   const [roundNumber, setRoundNumber] = useState<number>(1);
   const [salt, setSalt] = useState<number>(0);
   const [drillSolvedIds, setDrillSolvedIds] = useState<Record<string, boolean>>({});
+  const [drillFailedAttempts, setDrillFailedAttempts] = useState<Record<string, number>>({});
   const [totalDrillCompleted, setTotalDrillCompleted] = useState<number>(0);
   const [drillHintOpen, setDrillHintOpen] = useState<boolean>(false);
   const [drillSolOpen, setDrillSolOpen] = useState<boolean>(false);
@@ -81,6 +91,13 @@ export default function ExercisesWorkbench({
     solvedStepIds.includes(st.id)
   ).length;
 
+  const activeTargetStep =
+    activeSeries.steps.find(
+      (st) => st.id === focusedStepId && !solvedStepIds.includes(st.id)
+    ) ??
+    activeSeries.steps.find((st) => !solvedStepIds.includes(st.id)) ??
+    null;
+
   const activeDrill = useMemo(
     () => generateDrillChallenge(drillCategory, roundNumber, salt),
     [drillCategory, roundNumber, salt]
@@ -89,13 +106,42 @@ export default function ExercisesWorkbench({
   const isDrillSolved = Boolean(drillSolvedIds[activeDrill.id]);
 
   const handleTerminalExecute = (cmd: string) => {
+    const wasAuthPending = Boolean(vfs.pendingAuth);
     const pendingCmd = vfs.pendingAuth?.pendingCommand;
     const nextState = onExecute(cmd);
     const cmdForValidation = pendingCmd || cmd;
+    const trimmedCmd = cmdForValidation.trim();
+
+    // Do not count intermediate auth prompts or passive navigation/shell controls as failed attempts
+    if (wasAuthPending && !pendingCmd) return;
+    if (wasAuthPending && pendingCmd && !nextState.sudoAuthenticated) return;
+    const isPassiveCommand =
+      !trimmedCmd || /^(clear|help|history|su(\s+-.*)?|exit)(\s|$)/i.test(trimmedCmd);
+
     if (mode === 'drill' && !drillSolvedIds[activeDrill.id]) {
       if (activeDrill.validate(nextState, cmdForValidation)) {
         setDrillSolvedIds((prev) => ({ ...prev, [activeDrill.id]: true }));
         setTotalDrillCompleted((c) => c + 1);
+      } else if (!isPassiveCommand) {
+        setDrillFailedAttempts((prev) => ({
+          ...prev,
+          [activeDrill.id]: (prev[activeDrill.id] ?? 0) + 1,
+        }));
+      }
+      return;
+    }
+
+    if (mode === 'series' && activeTargetStep && !isPassiveCommand) {
+      const anySeriesStepSolved = activeSeries.steps.some(
+        (st) =>
+          !solvedStepIds.includes(st.id) &&
+          Boolean(st.validate?.(nextState, cmdForValidation))
+      );
+      if (!anySeriesStepSolved) {
+        setSeriesFailedAttempts((prev) => ({
+          ...prev,
+          [activeTargetStep.id]: (prev[activeTargetStep.id] ?? 0) + 1,
+        }));
       }
     }
   };
@@ -164,11 +210,35 @@ export default function ExercisesWorkbench({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-center">
+            {onToggleTrainingMode && (
+              <button
+                type="button"
+                onClick={onToggleTrainingMode}
+                aria-pressed={trainingMode}
+                className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors sm:min-h-0 ${
+                  trainingMode
+                    ? 'border-emerald-400 bg-emerald-50 text-emerald-800 dark:border-emerald-500/80 dark:bg-emerald-950/60 dark:text-emerald-200'
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+                }`}
+                title="Affiche automatiquement la solution attendue après 3 tentatives infructueuses"
+              >
+                <Target
+                  className={`h-3.5 w-3.5 ${
+                    trainingMode
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                />
+                <span>
+                  Mode Entraînement {trainingMode ? 'actif (3 essais)' : '(off)'}
+                </span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setMode('series')}
-              className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors ${
+              className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors sm:min-h-0 ${
                 mode === 'series'
                   ? 'border-sky-600 bg-sky-600 text-white'
                   : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
@@ -180,7 +250,7 @@ export default function ExercisesWorkbench({
             <button
               type="button"
               onClick={() => setMode('drill')}
-              className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors ${
+              className={`inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors sm:min-h-0 ${
                 mode === 'drill'
                   ? 'border-sky-600 bg-sky-600 text-white'
                   : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
@@ -194,7 +264,7 @@ export default function ExercisesWorkbench({
 
         {mode === 'series' ? (
           <div className="space-y-2.5 border-t border-slate-100 pt-3 dark:border-slate-800">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
                 Sélectionnez une série du programme :
               </span>
@@ -202,7 +272,7 @@ export default function ExercisesWorkbench({
                 Série active : {solvedInSeries}/{activeSeries.steps.length} validées
               </span>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="terminal-scroll flex gap-2 overflow-x-auto pb-1 lg:flex-wrap lg:overflow-visible lg:pb-0">
               {EXERCISE_SERIES.map((series) => {
                 const active = series.id === activeSeries.id;
                 const doneCount = series.steps.filter((st) =>
@@ -213,7 +283,7 @@ export default function ExercisesWorkbench({
                     key={series.id}
                     type="button"
                     onClick={() => setSelectedSeriesId(series.id)}
-                    className={`rounded-lg border px-3 py-2 text-left text-xs font-medium transition-colors ${
+                    className={`shrink-0 rounded-lg border px-3 py-2 text-left text-xs font-medium transition-colors ${
                       active
                         ? 'border-sky-600 bg-sky-600 text-white'
                         : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
@@ -292,16 +362,24 @@ export default function ExercisesWorkbench({
       </div>
 
       {/* Two-Zone Interactive Sandbox */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:gap-6 items-start">
         {/* Left Pane */}
-        <div className="lg:col-span-5 rounded-xl border border-slate-200 bg-white transition-colors dark:border-slate-800 dark:bg-slate-900">
+        <div className="lg:col-span-5 min-w-0 rounded-xl border border-slate-200 bg-white transition-colors dark:border-slate-800 dark:bg-slate-900">
           {mode === 'series' ? (
             <>
               <div className="border-b border-slate-100 p-4 dark:border-slate-800">
-                <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-                  <span className="font-semibold text-sky-700 dark:text-sky-400">{activeSeries.difficulty}</span>
-                  <span>·</span>
-                  <span>{activeSeries.source}</span>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-sky-700 dark:text-sky-400">{activeSeries.difficulty}</span>
+                    <span>·</span>
+                    <span>{activeSeries.source}</span>
+                  </div>
+                  <a
+                    href="#workbench-terminal"
+                    className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2 py-1 text-[11px] font-semibold text-sky-700 lg:hidden dark:border-sky-800 dark:bg-sky-950/50 dark:text-sky-300"
+                  >
+                    <span>Terminal ↓</span>
+                  </a>
                 </div>
                 <h3 className="mt-1 font-display text-lg font-bold text-slate-900 dark:text-slate-100">
                   {activeSeries.title}
@@ -311,25 +389,37 @@ export default function ExercisesWorkbench({
                 </p>
               </div>
 
-              <div className="terminal-scroll max-h-[560px] divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
+              <div className="terminal-scroll max-h-[380px] divide-y divide-slate-100 overflow-y-auto sm:max-h-[560px] dark:divide-slate-800">
                 {activeSeries.steps.map((step) => {
                   const isSolved = solvedStepIds.includes(step.id);
+                  const isTargetStep = activeTargetStep?.id === step.id;
+                  const stepAttempts = seriesFailedAttempts[step.id] ?? 0;
+                  const autoRevealedByTraining =
+                    trainingMode && !isSolved && stepAttempts >= 3;
                   const showHint = !!openHints[step.id];
-                  const showSol = !!openSolutions[step.id];
+                  const showSol = !!openSolutions[step.id] || autoRevealedByTraining;
 
                   return (
                     <div
                       key={step.id}
+                      onClick={() => {
+                        if (!isSolved) setFocusedStepId(step.id);
+                      }}
                       className={`p-4 transition-colors ${
                         isSolved
                           ? 'bg-emerald-50/40 dark:bg-emerald-950/20'
-                          : 'bg-white dark:bg-slate-900'
+                          : isTargetStep && trainingMode
+                            ? 'bg-sky-50/35 dark:bg-sky-950/20'
+                            : 'bg-white dark:bg-slate-900'
                       }`}
                     >
                       <div className="flex items-start gap-3">
                         <button
                           type="button"
-                          onClick={() => onToggleStepSolved(step.id)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleStepSolved(step.id);
+                          }}
                           className="mt-0.5 shrink-0 focus:outline-none"
                           title={
                             isSolved
@@ -345,9 +435,23 @@ export default function ExercisesWorkbench({
                         </button>
 
                         <div className="min-w-0 flex-1 space-y-2.5">
-                          <p className="text-sm font-medium leading-snug text-slate-900 dark:text-slate-100">
-                            {step.prompt}
-                          </p>
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <p className="text-sm font-medium leading-snug text-slate-900 dark:text-slate-100">
+                              {step.prompt}
+                            </p>
+                            {trainingMode && !isSolved && (isTargetStep || stepAttempts > 0) && (
+                              <span
+                                className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums ${
+                                  autoRevealedByTraining
+                                    ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                    : 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                                }`}
+                              >
+                                {isTargetStep ? 'Cible · ' : ''}
+                                {Math.min(stepAttempts, 3)}/3 essais
+                              </span>
+                            )}
+                          </div>
 
                           {isSolved && (
                             <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
@@ -417,6 +521,12 @@ export default function ExercisesWorkbench({
 
                           {showSol && (
                             <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800/60">
+                              {autoRevealedByTraining && (
+                                <p className="inline-flex items-center gap-1.5 rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                  <Target className="h-3 w-3" />
+                                  <span>Mode Entraînement : solution affichée après 3 tentatives infructueuses</span>
+                                </p>
+                              )}
                               <div className="flex items-center justify-between gap-2">
                                 <code className="font-mono text-xs font-semibold text-sky-700 break-all dark:text-sky-400">
                                   $ {step.solution}
@@ -526,9 +636,16 @@ export default function ExercisesWorkbench({
                   </button>
                 </div>
               ) : (
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Exécutez votre réponse dans le terminal à droite pour valider automatiquement cette répétition.
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Exécutez votre réponse dans le terminal à droite pour valider automatiquement cette répétition.
+                  </p>
+                  {trainingMode && (
+                    <span className="shrink-0 rounded border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-600 tabular-nums dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                      {Math.min(drillFailedAttempts[activeDrill.id] ?? 0, 3)}/3 essais
+                    </span>
+                  )}
+                </div>
               )}
 
               {/* Actions */}
@@ -547,7 +664,10 @@ export default function ExercisesWorkbench({
                   onClick={() => setDrillSolOpen((v) => !v)}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                 >
-                  {drillSolOpen ? (
+                  {drillSolOpen ||
+                  (trainingMode &&
+                    !isDrillSolved &&
+                    (drillFailedAttempts[activeDrill.id] ?? 0) >= 3) ? (
                     <>
                       <EyeOff className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
                       <span>Masquer corrigé</span>
@@ -600,8 +720,21 @@ export default function ExercisesWorkbench({
                 </div>
               )}
 
-              {drillSolOpen && (
+              {(drillSolOpen ||
+                (trainingMode &&
+                  !isDrillSolved &&
+                  (drillFailedAttempts[activeDrill.id] ?? 0) >= 3)) && (
                 <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-700 dark:bg-slate-800/60">
+                  {trainingMode &&
+                    !isDrillSolved &&
+                    (drillFailedAttempts[activeDrill.id] ?? 0) >= 3 && (
+                      <p className="inline-flex items-center gap-1.5 rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300">
+                        <Target className="h-3 w-3" />
+                        <span>
+                          Mode Entraînement : solution affichée après 3 tentatives infructueuses
+                        </span>
+                      </p>
+                    )}
                   <div className="flex items-center justify-between gap-2">
                     <code className="font-mono text-xs font-semibold text-sky-700 break-all dark:text-sky-400">
                       $ {activeDrill.solution}
@@ -662,7 +795,7 @@ export default function ExercisesWorkbench({
         </div>
 
         {/* Right Pane: Embedded Live Terminal */}
-        <div className="lg:col-span-7 lg:sticky lg:top-20 space-y-3">
+        <div id="workbench-terminal" className="lg:col-span-7 min-w-0 lg:sticky lg:top-20 space-y-3">
           {needsAdminContext && (
             <div
               className={`flex flex-wrap items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs ${
@@ -720,6 +853,7 @@ export default function ExercisesWorkbench({
             onCancelAuth={onCancelAuth}
             onClear={onClear}
             onReset={onReset}
+            onCloseSession={onCloseSession}
             onAskLia={onAskLia}
             compact
             disableGlobalShortcuts={disableGlobalShortcuts}

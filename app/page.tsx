@@ -9,7 +9,7 @@ import React, {
   useSyncExternalStore,
 } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ArrowRight, BookOpen, Terminal as TerminalIcon, CheckSquare, Sparkles, Trophy, X } from 'lucide-react';
+import { ArrowRight, BookOpen, Terminal as TerminalIcon, CheckSquare, Sparkles, Trophy, X, GraduationCap } from 'lucide-react';
 import TopNav, { AppTab } from '@/components/TopNav';
 import LinuxTerminal, { TerminalEntry } from '@/components/LinuxTerminal';
 import DailyChallengeCard from '@/components/DailyChallengeCard';
@@ -21,6 +21,11 @@ import SimulatorsView from '@/components/SimulatorsView';
 import ExamModal from '@/components/ExamModal';
 import BadgesModal from '@/components/BadgesModal';
 import DuelModal from '@/components/DuelModal';
+import SessionSummaryModal, { SessionSummaryData } from '@/components/SessionSummaryModal';
+import SettingsModal from '@/components/SettingsModal';
+import ExpressQuizCard from '@/components/ExpressQuizCard';
+import OfflineIndicator from '@/components/OfflineIndicator';
+import LearningSpotlight from '@/components/LearningSpotlight';
 import AssistantPanel, {
   AssistantContext,
   AssistantMessage,
@@ -52,6 +57,15 @@ import {
   addTerminalSeconds,
   flushUserStats,
 } from '@/lib/stats';
+import {
+  playCommandSuccessSound,
+  playBadgeUnlockSound,
+} from '@/lib/sound';
+import {
+  usePersistedTerminalSession,
+  updateTerminalSession,
+  getTerminalSessionSnapshot,
+} from '@/lib/linux/persistence';
 
 function subscribeClock(callback: () => void) {
   const id = setInterval(callback, 1000);
@@ -124,22 +138,15 @@ function getPromptForHistory(state: VfsState): string {
 export default function HomePage() {
   const [theme, toggleTheme] = useThemeMode();
   const [activeTab, setActiveTab] = useState<AppTab>('terminal');
-  const [vfs, setVfs] = useState<VfsState>(() => ({
-    ...createInitialVfs(),
-    history: ['uname -s && ls'],
-  }));
-  const [entries, setEntries] = useState<TerminalEntry[]>([
-    {
-      id: 'welcome',
-      prompt: '[etudiant@linuxlab ~]$',
-      command: 'uname -s && ls',
-      output: 'Linux\nDesktop/  Dossier1/  Dossier2/  Dossier3/  app.php  carnet-adresse  globbing/  notes.php  test.txt',
-    },
-  ]);
-  const [solvedStepIds, setSolvedStepIds] = useState<string[]>([]);
-  const [exploredModuleIds, setExploredModuleIds] = useState<string[]>([]);
-  const [completedModules, setCompletedModules] = useState<string[]>([]);
-  const [hasUsedRoot, setHasUsedRoot] = useState(false);
+  const session = usePersistedTerminalSession();
+  const {
+    vfs,
+    entries,
+    solvedStepIds,
+    exploredModuleIds,
+    completedModules,
+    hasUsedRoot,
+  } = session;
   const [prefillCommand, setPrefillCommand] = useState<string | null>(null);
   const [examOpen, setExamOpen] = useState(false);
   const [badgesOpen, setBadgesOpen] = useState(false);
@@ -147,6 +154,10 @@ export default function HomePage() {
   const [badgeToast, setBadgeToast] = useState<BadgeDefinition | null>(null);
   const [terminalFocusSignal, setTerminalFocusSignal] = useState(0);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [learningMode, setLearningMode] = useState(false);
+  const [trainingMode, setTrainingMode] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [sessionSummary, setSessionSummary] = useState<SessionSummaryData | null>(null);
   const [liaMessages, setLiaMessages] = useState<AssistantMessage[]>([INITIAL_LIA_WELCOME]);
   const [liaLoading, setLiaLoading] = useState(false);
   const [liaError, setLiaError] = useState<string | null>(null);
@@ -157,7 +168,6 @@ export default function HomePage() {
     left: number;
   } | null>(null);
   const selectionBtnRef = useRef<HTMLButtonElement>(null);
-  const prevUnlockedRef = useRef<Set<string>>(new Set());
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const userStats = useSyncExternalStore(
@@ -228,8 +238,8 @@ export default function HomePage() {
 
       const top = rect.top > 56 ? rect.top - 44 : rect.bottom + 8;
       const left = Math.min(
-        window.innerWidth - 260,
-        Math.max(12, rect.left + rect.width / 2 - 110)
+        window.innerWidth - 230,
+        Math.max(8, rect.left + rect.width / 2 - 110)
       );
 
       setSelectionAsk({ text: selectedText, top, left });
@@ -255,6 +265,8 @@ export default function HomePage() {
         setBadgesOpen(false);
         setExamOpen(false);
         setDuelOpen(false);
+        setSettingsOpen(false);
+        setSessionSummary(null);
         setAssistantOpen(false);
       }
     };
@@ -337,29 +349,36 @@ export default function HomePage() {
 
   const triggerBadgeCheck = useCallback(
     (
-      nextSolved: string[],
-      nextExplored: string[],
-      nextCompleted: string[],
-      nextRoot: boolean
-    ) => {
+      prevState: {
+        solvedStepIds: string[];
+        exploredModuleIds: string[];
+        completedModuleIds: string[];
+        hasUsedRoot: boolean;
+      },
+      nextState: {
+        solvedStepIds: string[];
+        exploredModuleIds: string[];
+        completedModuleIds: string[];
+        hasUsedRoot: boolean;
+      }
+    ): boolean => {
+      const prevIds = new Set(
+        evaluateBadges(
+          { ...prevState, totalSteps, totalModules: COURSE_MODULES.length },
+          seriesStepsMap
+        )
+          .filter((item) => item.unlocked)
+          .map((item) => item.badge.id)
+      );
       const nextEval = evaluateBadges(
-        {
-          solvedStepIds: nextSolved,
-          exploredModuleIds: nextExplored,
-          completedModuleIds: nextCompleted,
-          hasUsedRoot: nextRoot,
-          totalSteps,
-          totalModules: COURSE_MODULES.length,
-        },
+        { ...nextState, totalSteps, totalModules: COURSE_MODULES.length },
         seriesStepsMap
       );
       const newlyUnlocked = nextEval.filter(
-        (item) => item.unlocked && !prevUnlockedRef.current.has(item.badge.id)
-      );
-      prevUnlockedRef.current = new Set(
-        nextEval.filter((item) => item.unlocked).map((item) => item.badge.id)
+        (item) => item.unlocked && !prevIds.has(item.badge.id)
       );
       if (newlyUnlocked.length > 0) {
+        playBadgeUnlockSound();
         setBadgeToast(newlyUnlocked[0].badge);
         if (toastTimerRef.current) {
           clearTimeout(toastTimerRef.current);
@@ -367,7 +386,9 @@ export default function HomePage() {
         toastTimerRef.current = setTimeout(() => {
           setBadgeToast(null);
         }, 4500);
+        return true;
       }
+      return false;
     },
     [seriesStepsMap, totalSteps]
   );
@@ -376,58 +397,82 @@ export default function HomePage() {
     (tab: AppTab) => {
       setActiveTab(tab);
       if (tab === 'cours' && COURSE_MODULES.length > 0) {
+        const current = getTerminalSessionSnapshot();
         const firstId = COURSE_MODULES[0].id;
-        if (!exploredModuleIds.includes(firstId)) {
-          const nextExplored = [...exploredModuleIds, firstId];
-          setExploredModuleIds(nextExplored);
-          triggerBadgeCheck(solvedStepIds, nextExplored, completedModules, hasUsedRoot);
+        if (!current.exploredModuleIds.includes(firstId)) {
+          const nextExplored = [...current.exploredModuleIds, firstId];
+          updateTerminalSession((prev) => ({
+            ...prev,
+            exploredModuleIds: nextExplored,
+          }));
+          triggerBadgeCheck(
+            {
+              solvedStepIds: current.solvedStepIds,
+              exploredModuleIds: current.exploredModuleIds,
+              completedModuleIds: current.completedModules,
+              hasUsedRoot: current.hasUsedRoot,
+            },
+            {
+              solvedStepIds: current.solvedStepIds,
+              exploredModuleIds: nextExplored,
+              completedModuleIds: current.completedModules,
+              hasUsedRoot: current.hasUsedRoot,
+            }
+          );
         }
       }
     },
-    [exploredModuleIds, solvedStepIds, completedModules, hasUsedRoot, triggerBadgeCheck]
+    [triggerBadgeCheck]
   );
 
   const handleExploreModule = useCallback(
     (moduleId: string) => {
-      if (exploredModuleIds.includes(moduleId)) return;
-      const nextExplored = [...exploredModuleIds, moduleId];
-      setExploredModuleIds(nextExplored);
-      triggerBadgeCheck(solvedStepIds, nextExplored, completedModules, hasUsedRoot);
+      const current = getTerminalSessionSnapshot();
+      if (current.exploredModuleIds.includes(moduleId)) return;
+      const nextExplored = [...current.exploredModuleIds, moduleId];
+      updateTerminalSession((prev) => ({
+        ...prev,
+        exploredModuleIds: nextExplored,
+      }));
+      triggerBadgeCheck(
+        {
+          solvedStepIds: current.solvedStepIds,
+          exploredModuleIds: current.exploredModuleIds,
+          completedModuleIds: current.completedModules,
+          hasUsedRoot: current.hasUsedRoot,
+        },
+        {
+          solvedStepIds: current.solvedStepIds,
+          exploredModuleIds: nextExplored,
+          completedModuleIds: current.completedModules,
+          hasUsedRoot: current.hasUsedRoot,
+        }
+      );
     },
-    [exploredModuleIds, solvedStepIds, completedModules, hasUsedRoot, triggerBadgeCheck]
+    [triggerBadgeCheck]
   );
 
   const handleExecuteCommand = useCallback(
     (rawCommand: string) => {
-      const activeAuth = vfs.pendingAuth;
-      const promptUsed = activeAuth ? activeAuth.prompt : getPromptForHistory(vfs);
-      const res = executeCommandLine(rawCommand, vfs);
+      const current = getTerminalSessionSnapshot();
+      const activeAuth = current.vfs.pendingAuth;
+      const promptUsed = activeAuth ? activeAuth.prompt : getPromptForHistory(current.vfs);
+      const res = executeCommandLine(rawCommand, current.vfs);
 
-      if (res.clear) {
-        setEntries([]);
-      } else {
-        setEntries((prev) => [
-          ...prev,
-          {
-            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            prompt: promptUsed,
-            command: activeAuth ? (rawCommand.length > 0 ? '••••••••' : '') : rawCommand,
-            output: res.output,
-            error: res.error,
-          },
-        ]);
-      }
+      const newEntry: TerminalEntry = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        prompt: promptUsed,
+        command: activeAuth ? (rawCommand.length > 0 ? '••••••••' : '') : rawCommand,
+        output: res.output,
+        error: res.error,
+      };
 
-      setVfs(res.nextState);
-
-      if (!activeAuth && !res.error && rawCommand.trim().length > 0) {
+      const isValidCommand = !activeAuth && !res.error && rawCommand.trim().length > 0;
+      if (isValidCommand) {
         recordSuccessfulCommand(1);
       }
 
-      const nextRoot = hasUsedRoot || res.nextState.currentUser === 'root';
-      if (nextRoot && !hasUsedRoot) {
-        setHasUsedRoot(true);
-      }
+      const nextRoot = current.hasUsedRoot || res.nextState.currentUser === 'root';
 
       // Evaluate live exercise validations
       const cmdForValidation = activeAuth ? activeAuth.pendingCommand || '' : rawCommand;
@@ -439,12 +484,41 @@ export default function HomePage() {
           }
         }
       }
-      if (newlySolved.length > 0) {
-        const nextSolved = Array.from(new Set([...solvedStepIds, ...newlySolved]));
-        setSolvedStepIds(nextSolved);
-        triggerBadgeCheck(nextSolved, exploredModuleIds, completedModules, nextRoot);
-      } else if (nextRoot !== hasUsedRoot) {
-        triggerBadgeCheck(solvedStepIds, exploredModuleIds, completedModules, nextRoot);
+
+      const nextSolved =
+        newlySolved.length > 0
+          ? Array.from(new Set([...current.solvedStepIds, ...newlySolved]))
+          : current.solvedStepIds;
+
+      updateTerminalSession((prev) => ({
+        ...prev,
+        vfs: res.nextState,
+        entries: res.clear ? [] : [...prev.entries, newEntry],
+        solvedStepIds: nextSolved,
+        hasUsedRoot: nextRoot,
+      }));
+
+      let badgeUnlocked = false;
+      if (newlySolved.length > 0 || nextRoot !== current.hasUsedRoot) {
+        badgeUnlocked = triggerBadgeCheck(
+          {
+            solvedStepIds: current.solvedStepIds,
+            exploredModuleIds: current.exploredModuleIds,
+            completedModuleIds: current.completedModules,
+            hasUsedRoot: current.hasUsedRoot,
+          },
+          {
+            solvedStepIds: nextSolved,
+            exploredModuleIds: current.exploredModuleIds,
+            completedModuleIds: current.completedModules,
+            hasUsedRoot: nextRoot,
+          }
+        );
+      }
+
+      const authSucceeded = Boolean(activeAuth && !res.error && rawCommand.length > 0);
+      if ((isValidCommand || authSucceeded) && !badgeUnlocked) {
+        playCommandSuccessSound();
       }
 
       if (
@@ -455,78 +529,139 @@ export default function HomePage() {
         markDailySolvedInStore(dailyChallenge.dateKey);
       }
 
+      if (res.exit) {
+        setSessionSummary({
+          reason: 'close',
+          commands: res.nextState.history.slice(-5),
+          modifiedFiles: res.nextState.recentModifiedFiles || [],
+          user: res.nextState.currentUser,
+          cwd: res.nextState.cwd,
+        });
+      }
+
       return res.nextState;
     },
-    [
-      vfs,
-      hasUsedRoot,
-      solvedStepIds,
-      exploredModuleIds,
-      completedModules,
-      triggerBadgeCheck,
-      dailyChallenge,
-      solvedDailyKey,
-    ]
+    [triggerBadgeCheck, dailyChallenge, solvedDailyKey]
   );
 
   const handleCancelAuth = useCallback(() => {
-    if (!vfs.pendingAuth) return;
-    const promptUsed = vfs.pendingAuth.prompt;
-    const res = cancelPendingAuth(vfs);
-    setEntries((prev) => [
+    const current = getTerminalSessionSnapshot();
+    if (!current.vfs.pendingAuth) return;
+    const promptUsed = current.vfs.pendingAuth.prompt;
+    const res = cancelPendingAuth(current.vfs);
+    const cancelEntry: TerminalEntry = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      prompt: promptUsed,
+      command: '^C',
+      output: '',
+    };
+    updateTerminalSession((prev) => ({
       ...prev,
-      {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        prompt: promptUsed,
-        command: '^C',
-        output: '',
-      },
-    ]);
-    setVfs(res.nextState);
-  }, [vfs]);
+      vfs: res.nextState,
+      entries: [...prev.entries, cancelEntry],
+    }));
+  }, []);
 
   const handleClearTerminal = useCallback(() => {
-    setEntries([]);
+    updateTerminalSession((prev) => ({
+      ...prev,
+      entries: [],
+    }));
   }, []);
 
   const handleResetVfs = useCallback(() => {
-    setVfs(createInitialVfs());
-    setEntries([
-      {
-        id: `reset-${Date.now()}`,
-        prompt: '[etudiant@linuxlab ~]$',
-        command: 'echo "Système de fichiers réinitialisé"',
-        output: 'Système de fichiers réinitialisé',
-      },
-    ]);
+    const current = getTerminalSessionSnapshot();
+    setSessionSummary({
+      reason: 'reset',
+      commands: current.vfs.history.slice(-5),
+      modifiedFiles: current.vfs.recentModifiedFiles || [],
+      user: current.vfs.currentUser,
+      cwd: current.vfs.cwd,
+    });
+    updateTerminalSession((prev) => ({
+      ...prev,
+      vfs: createInitialVfs(),
+      entries: [
+        {
+          id: `reset-${Date.now()}`,
+          prompt: '[etudiant@linuxlab ~]$',
+          command: 'echo "Système de fichiers réinitialisé"',
+          output: 'Système de fichiers réinitialisé',
+        },
+      ],
+    }));
+  }, []);
+
+  const handleCloseTerminal = useCallback(() => {
+    const current = getTerminalSessionSnapshot();
+    setSessionSummary({
+      reason: 'close',
+      commands: current.vfs.history.slice(-5),
+      modifiedFiles: current.vfs.recentModifiedFiles || [],
+      user: current.vfs.currentUser,
+      cwd: current.vfs.cwd,
+    });
   }, []);
 
   const handleToggleStepSolved = useCallback(
     (stepId: string) => {
-      const nextSolved = solvedStepIds.includes(stepId)
-        ? solvedStepIds.filter((id) => id !== stepId)
-        : [...solvedStepIds, stepId];
-      setSolvedStepIds(nextSolved);
-      triggerBadgeCheck(nextSolved, exploredModuleIds, completedModules, hasUsedRoot);
+      const current = getTerminalSessionSnapshot();
+      const nextSolved = current.solvedStepIds.includes(stepId)
+        ? current.solvedStepIds.filter((id) => id !== stepId)
+        : [...current.solvedStepIds, stepId];
+      updateTerminalSession((prev) => ({
+        ...prev,
+        solvedStepIds: nextSolved,
+      }));
+      triggerBadgeCheck(
+        {
+          solvedStepIds: current.solvedStepIds,
+          exploredModuleIds: current.exploredModuleIds,
+          completedModuleIds: current.completedModules,
+          hasUsedRoot: current.hasUsedRoot,
+        },
+        {
+          solvedStepIds: nextSolved,
+          exploredModuleIds: current.exploredModuleIds,
+          completedModuleIds: current.completedModules,
+          hasUsedRoot: current.hasUsedRoot,
+        }
+      );
     },
-    [solvedStepIds, exploredModuleIds, completedModules, hasUsedRoot, triggerBadgeCheck]
+    [triggerBadgeCheck]
   );
 
   const handleToggleModuleComplete = useCallback(
     (moduleId: string) => {
-      const nextCompleted = completedModules.includes(moduleId)
-        ? completedModules.filter((id) => id !== moduleId)
-        : [...completedModules, moduleId];
-      setCompletedModules(nextCompleted);
+      const current = getTerminalSessionSnapshot();
+      const nextCompleted = current.completedModules.includes(moduleId)
+        ? current.completedModules.filter((id) => id !== moduleId)
+        : [...current.completedModules, moduleId];
+      const nextExplored = current.exploredModuleIds.includes(moduleId)
+        ? current.exploredModuleIds
+        : [...current.exploredModuleIds, moduleId];
 
-      let nextExplored = exploredModuleIds;
-      if (!exploredModuleIds.includes(moduleId)) {
-        nextExplored = [...exploredModuleIds, moduleId];
-        setExploredModuleIds(nextExplored);
-      }
-      triggerBadgeCheck(solvedStepIds, nextExplored, nextCompleted, hasUsedRoot);
+      updateTerminalSession((prev) => ({
+        ...prev,
+        completedModules: nextCompleted,
+        exploredModuleIds: nextExplored,
+      }));
+      triggerBadgeCheck(
+        {
+          solvedStepIds: current.solvedStepIds,
+          exploredModuleIds: current.exploredModuleIds,
+          completedModuleIds: current.completedModules,
+          hasUsedRoot: current.hasUsedRoot,
+        },
+        {
+          solvedStepIds: current.solvedStepIds,
+          exploredModuleIds: nextExplored,
+          completedModuleIds: nextCompleted,
+          hasUsedRoot: current.hasUsedRoot,
+        }
+      );
     },
-    [completedModules, exploredModuleIds, solvedStepIds, hasUsedRoot, triggerBadgeCheck]
+    [triggerBadgeCheck]
   );
 
   const handleRunFromReference = useCallback(
@@ -653,42 +788,78 @@ export default function HomePage() {
         totalBadgesCount={BADGE_DEFINITIONS.length}
         theme={theme}
         onToggleTheme={toggleTheme}
+        learningMode={learningMode}
+        onToggleLearningMode={() => setLearningMode((prev) => !prev)}
+        trainingMode={trainingMode}
+        onToggleTrainingMode={() => setTrainingMode((prev) => !prev)}
+        onOpenSettings={() => setSettingsOpen(true)}
       />
 
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
-        {/* Compact Hero Header */}
-        <section className="rounded-xl border border-slate-200 bg-white px-6 py-5 transition-colors dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div className="max-w-3xl space-y-1.5">
-              <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-100">
-                Maîtrisez GNU/Linux de la ligne de commande au noyau
-              </h1>
-              <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                Tout votre programme réuni dans un environnement pratique : terminal Bash simulé, {COURSE_MODULES.length} modules de cours détaillés, {EXERCISE_SERIES.length} séries de TP auto-corrigés et simulateurs visuels.
-              </p>
+      <main className="app-main-container py-4 pb-24 sm:py-6 md:pb-8 space-y-4 sm:space-y-6">
+        {learningMode && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50/90 px-4 py-2.5 text-xs text-amber-950 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-100"
+          >
+            <div className="flex items-center gap-2">
+              <GraduationCap className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>
+                <strong>Mode Apprentissage actif :</strong> survolez une zone mise en surbrillance pour afficher son explication (ou touchez son étiquette info sur mobile).
+              </span>
             </div>
-
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => handleSelectTab('exercices')}
-                className="inline-flex items-center gap-2 rounded-lg bg-sky-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-sky-700"
-              >
-                <CheckSquare className="h-4 w-4" />
-                <span>Faire les TP notés</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSelectTab('cours')}
-                className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-              >
-                <BookOpen className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-                <span>Lire les cours</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setLearningMode(false)}
+              className="shrink-0 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-semibold text-amber-900 transition-colors hover:bg-amber-100 dark:border-amber-700 dark:bg-slate-900 dark:text-amber-200 dark:hover:bg-slate-800"
+            >
+              Quitter
+            </button>
           </div>
-        </section>
+        )}
+
+        {/* Compact Hero Header */}
+        <LearningSpotlight
+          enabled={learningMode}
+          title="En-tête d'accueil & accès rapides"
+          badgeLabel="Accueil"
+          description="Présente la vue d'ensemble du programme GNU/Linux et vous permet d'accéder directement aux séries de Travaux Pratiques ou aux modules de cours."
+          tip="Commencez par lire un module de cours puis validez vos acquis dans les TP."
+          placement="bottom"
+          align="left"
+        >
+          <section className="rounded-xl border border-slate-200 bg-white px-4 py-4 transition-colors sm:px-6 sm:py-5 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+              <div className="max-w-3xl space-y-1.5">
+                <h1 className="font-display text-xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-100">
+                  Maîtrisez GNU/Linux de la ligne de commande au noyau
+                </h1>
+                <p className="text-xs leading-relaxed text-slate-600 sm:text-sm dark:text-slate-300">
+                  Tout votre programme réuni dans un environnement pratique : terminal Bash simulé, {COURSE_MODULES.length} modules de cours détaillés, {EXERCISE_SERIES.length} séries de TP auto-corrigés et simulateurs visuels.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 sm:flex sm:flex-wrap sm:items-center shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleSelectTab('exercices')}
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-sky-700 sm:min-h-0 sm:gap-2 sm:px-4"
+                >
+                  <CheckSquare className="h-4 w-4 shrink-0" />
+                  <span>Faire les TP</span>
+                  <ArrowRight className="hidden h-3.5 w-3.5 sm:inline" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectTab('cours')}
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 sm:min-h-0 sm:gap-2 sm:px-4 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                >
+                  <BookOpen className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+                  <span>Lire les cours</span>
+                </button>
+              </div>
+            </div>
+          </section>
+        </LearningSpotlight>
 
         {/* Active Workspace View */}
         <AnimatePresence mode="wait">
@@ -701,99 +872,202 @@ export default function HomePage() {
           >
             {activeTab === 'terminal' && (
               <div className="space-y-4">
-                <UserStatsBar
-                  stats={userStats}
-                  onOpenDuel={() => setDuelOpen(true)}
-                />
+                <LearningSpotlight
+                  enabled={learningMode}
+                  title="Statistiques & Défi en duel"
+                  badgeLabel="Stats & Duel"
+                  description="Suit votre temps actif dans le terminal et vos commandes réussies. Le bouton Duel lance une course chronométrée de 5 commandes face à Lia ou un ami."
+                  tip="En mode Duel, la rapidité et la précision de la syntaxe font la différence."
+                  placement="bottom"
+                  align="left"
+                >
+                  <UserStatsBar
+                    stats={userStats}
+                    onOpenDuel={() => setDuelOpen(true)}
+                  />
+                </LearningSpotlight>
 
-                <DailyChallengeCard
-                  daily={dailyChallenge}
-                  countdown={dailyCountdown}
-                  isSolved={isDailySolved}
-                  currentUser={vfs.currentUser}
-                  isAuthPending={Boolean(vfs.pendingAuth)}
-                  onExecuteQuick={(cmd) => {
-                    handleExecuteCommand(cmd);
-                    setTerminalFocusSignal((n) => n + 1);
-                  }}
-                  onFocusTerminal={() => setTerminalFocusSignal((n) => n + 1)}
-                  onPassRoot={() => {
-                    handleExecuteCommand('su -');
-                    setTerminalFocusSignal((n) => n + 1);
-                  }}
-                  onAskLia={handleAskLia}
-                />
+                <LearningSpotlight
+                  enabled={learningMode}
+                  title="Défi du jour (renouvelé / 24h)"
+                  badgeLabel="Défi du jour"
+                  description="Un exercice pratique aléatoire renouvelé chaque jour à minuit. Certains défis exigent les privilèges administrateur (root) via la commande su -."
+                  tip="Cliquez sur « Passer root » ou tapez su - puis saisissez le mot de passe root dans le terminal."
+                  placement="bottom"
+                  align="left"
+                >
+                  <DailyChallengeCard
+                    daily={dailyChallenge}
+                    countdown={dailyCountdown}
+                    isSolved={isDailySolved}
+                    currentUser={vfs.currentUser}
+                    isAuthPending={Boolean(vfs.pendingAuth)}
+                    onExecuteQuick={(cmd) => {
+                      handleExecuteCommand(cmd);
+                      setTerminalFocusSignal((n) => n + 1);
+                    }}
+                    onFocusTerminal={() => setTerminalFocusSignal((n) => n + 1)}
+                    onPassRoot={() => {
+                      handleExecuteCommand('su -');
+                      setTerminalFocusSignal((n) => n + 1);
+                    }}
+                    onAskLia={handleAskLia}
+                  />
+                </LearningSpotlight>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-                  <div className="flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200">
-                    <TerminalIcon className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-medium text-slate-700 dark:text-slate-200">
+                    <TerminalIcon className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
                     <span>Laboratoire Terminal Interactif</span>
-                    <span className="text-slate-400 dark:text-slate-600">·</span>
-                    <span className="text-xs text-slate-500 dark:text-slate-400">
+                    <span className="hidden text-slate-400 sm:inline dark:text-slate-600">·</span>
+                    <span className="hidden text-xs text-slate-500 sm:inline dark:text-slate-400">
                       Pré-chargé avec ~/Desktop/tuto.txt, ~/carnet-adresse, ~/globbing/, /etc/passwd, /dev/*.C
                     </span>
                   </div>
                 </div>
-                <LinuxTerminal
-                  vfs={vfs}
-                  entries={entries}
-                  onExecute={handleExecuteCommand}
-                  onCancelAuth={handleCancelAuth}
-                  onClear={handleClearTerminal}
-                  onReset={handleResetVfs}
-                  prefillCommand={prefillCommand}
-                  onConsumePrefill={handleConsumePrefill}
-                  onAskLia={handleAskLia}
-                  disableGlobalShortcuts={assistantOpen || examOpen || badgesOpen || duelOpen}
-                  focusSignal={terminalFocusSignal}
-                  activePromptBanner={
-                    dailyChallenge
-                      ? `Défi du jour (${dailyChallenge.challenge.categoryLabel}) : ${dailyChallenge.challenge.prompt}`
-                      : undefined
-                  }
-                />
+                <LearningSpotlight
+                  enabled={learningMode}
+                  title="Terminal Bash simulé"
+                  badgeLabel="Terminal Bash"
+                  description="Exécutez de vraies commandes GNU/Linux sur un système de fichiers virtuel (ls, cd, grep, find, chmod, pipes |, redirections). Gérez l'utilisateur root avec su - / sudo et passez en plein écran."
+                  tip="Flèches ↑ / ↓ pour l'historique des commandes, Ctrl+Entrée pour exécuter."
+                  placement="top"
+                  align="left"
+                >
+                  <LinuxTerminal
+                    vfs={vfs}
+                    entries={entries}
+                    onExecute={handleExecuteCommand}
+                    onCancelAuth={handleCancelAuth}
+                    onClear={handleClearTerminal}
+                    onReset={handleResetVfs}
+                    onCloseSession={handleCloseTerminal}
+                    prefillCommand={prefillCommand}
+                    onConsumePrefill={handleConsumePrefill}
+                    onAskLia={handleAskLia}
+                    disableGlobalShortcuts={
+                      assistantOpen ||
+                      examOpen ||
+                      badgesOpen ||
+                      duelOpen ||
+                      settingsOpen ||
+                      Boolean(sessionSummary)
+                    }
+                    focusSignal={terminalFocusSignal}
+                    activePromptBanner={
+                      dailyChallenge
+                        ? `Défi du jour (${dailyChallenge.challenge.categoryLabel}) : ${dailyChallenge.challenge.prompt}`
+                        : undefined
+                    }
+                  />
+                </LearningSpotlight>
+
+                <LearningSpotlight
+                  enabled={learningMode}
+                  title="Quiz express théorique"
+                  badgeLabel="Quiz express"
+                  description="Générez des QCM aléatoires directement basés sur les modules de cours pour tester et consolider votre rétention théorique."
+                  tip="Filtrez par module (FHS, Permissions, Inodes, Processus...) pour cibler vos révisions."
+                  placement="top"
+                  align="left"
+                >
+                  <ExpressQuizCard
+                    onGoToCourse={() => handleSelectTab('cours')}
+                    onAskLia={handleAskLia}
+                  />
+                </LearningSpotlight>
               </div>
             )}
 
             {activeTab === 'cours' && (
-              <CourseReader
-                completedModules={completedModules}
-                exploredModuleIds={exploredModuleIds}
-                onExploreModule={handleExploreModule}
-                onToggleComplete={handleToggleModuleComplete}
-                onRunInTerminal={handleRunFromReference}
-                onAskLia={handleAskLia}
-              />
+              <LearningSpotlight
+                enabled={learningMode}
+                title="Lecteur de cours modulaires"
+                badgeLabel="Cours"
+                description="Parcourez les modules détaillés du programme (système de fichiers, permissions, processus, scripts shell). Marquez chaque chapitre comme terminé pour débloquer des badges."
+                tip="Cliquez sur les commandes d'exemple pour les tester directement dans le terminal."
+                placement="bottom"
+                align="left"
+              >
+                <CourseReader
+                  completedModules={completedModules}
+                  exploredModuleIds={exploredModuleIds}
+                  onExploreModule={handleExploreModule}
+                  onToggleComplete={handleToggleModuleComplete}
+                  onRunInTerminal={handleRunFromReference}
+                  onAskLia={handleAskLia}
+                />
+              </LearningSpotlight>
             )}
 
             {activeTab === 'exercices' && (
-              <ExercisesWorkbench
-                vfs={vfs}
-                entries={entries}
-                solvedStepIds={solvedStepIds}
-                onExecute={handleExecuteCommand}
-                onCancelAuth={handleCancelAuth}
-                onClear={handleClearTerminal}
-                onReset={handleResetVfs}
-                onToggleStepSolved={handleToggleStepSolved}
-                onAskLia={handleAskLia}
-                disableGlobalShortcuts={assistantOpen || examOpen || badgesOpen || duelOpen}
-              />
+              <LearningSpotlight
+                enabled={learningMode}
+                title="Atelier de travaux pratiques"
+                badgeLabel="Atelier TP"
+                description="Mettez en pratique chaque notion avec des séries guidées. Vos commandes tapées dans le terminal intégré sont vérifiées automatiquement étape par étape."
+                tip="Bloqué sur une étape ? Demandez un indice ciblé à Lia depuis l'énoncé."
+                placement="bottom"
+                align="left"
+              >
+                <ExercisesWorkbench
+                  vfs={vfs}
+                  entries={entries}
+                  solvedStepIds={solvedStepIds}
+                  onExecute={handleExecuteCommand}
+                  onCancelAuth={handleCancelAuth}
+                  onClear={handleClearTerminal}
+                  onReset={handleResetVfs}
+                  onCloseSession={handleCloseTerminal}
+                  onToggleStepSolved={handleToggleStepSolved}
+                  onAskLia={handleAskLia}
+                  disableGlobalShortcuts={
+                    assistantOpen ||
+                    examOpen ||
+                    badgesOpen ||
+                    duelOpen ||
+                    settingsOpen ||
+                    Boolean(sessionSummary)
+                  }
+                  trainingMode={trainingMode}
+                  onToggleTrainingMode={() => setTrainingMode((prev) => !prev)}
+                />
+              </LearningSpotlight>
             )}
 
             {activeTab === 'commandes' && (
-              <CommandAtlas
-                onRunInTerminal={handleRunFromReference}
-                onAskLia={handleAskLia}
-              />
+              <LearningSpotlight
+                enabled={learningMode}
+                title="Atlas des commandes GNU/Linux"
+                badgeLabel="Atlas"
+                description="Recherchez rapidement la syntaxe, les options clés et des exemples commentés pour chaque commande essentielle du système."
+                tip="Utilisez la barre de recherche ou filtrez par thème (fichiers, texte, droits, réseau)."
+                placement="bottom"
+                align="left"
+              >
+                <CommandAtlas
+                  onRunInTerminal={handleRunFromReference}
+                  onAskLia={handleAskLia}
+                />
+              </LearningSpotlight>
             )}
 
             {activeTab === 'simulateurs' && (
-              <SimulatorsView
-                onRunInTerminal={handleRunFromReference}
-                onAskLia={handleAskLia}
-                disableGlobalShortcuts={assistantOpen || examOpen || badgesOpen || duelOpen}
-              />
+              <LearningSpotlight
+                enabled={learningMode}
+                title="Simulateurs visuels Linux"
+                badgeLabel="Simulateurs"
+                description="Expérimentez visuellement le calcul des droits chmod (octal/symbolique), les flux stdin/stdout/stderr, les inodes et les processus en plein écran."
+                tip="Idéal pour comprendre les masques rwx et les redirections avant l'examen."
+                placement="bottom"
+                align="left"
+              >
+                <SimulatorsView
+                  onRunInTerminal={handleRunFromReference}
+                  onAskLia={handleAskLia}
+                  disableGlobalShortcuts={assistantOpen || examOpen || badgesOpen || duelOpen}
+                />
+              </LearningSpotlight>
             )}
           </motion.div>
         </AnimatePresence>
@@ -807,7 +1081,7 @@ export default function HomePage() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.96 }}
             transition={{ duration: 0.2 }}
-            className="fixed bottom-5 left-5 z-50 flex max-w-sm items-center gap-3 rounded-xl border border-emerald-300 bg-white p-3.5 shadow-xl dark:border-emerald-700/80 dark:bg-slate-900"
+            className="fixed bottom-32 left-3 right-3 z-50 flex items-center gap-3 rounded-xl border border-emerald-300 bg-white p-3 shadow-xl sm:bottom-20 sm:left-5 sm:right-auto sm:max-w-sm sm:p-3.5 md:bottom-5 dark:border-emerald-700/80 dark:bg-slate-900"
           >
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400">
               <Trophy className="h-5 w-5" />
@@ -845,18 +1119,32 @@ export default function HomePage() {
         )}
       </AnimatePresence>
 
+      <OfflineIndicator />
+
       {/* Floating Lia Expert AI Launcher */}
-      <button
-        type="button"
-        onClick={() => setAssistantOpen(true)}
-        className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-lg transition-transform hover:-translate-y-0.5 hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700"
+      <LearningSpotlight
+        enabled={learningMode}
+        title="Assistant IA Lia"
+        badgeLabel="Lia IA"
+        description="Posez n'importe quelle question sur Linux, faites expliquer une erreur du terminal ou sélectionnez du texte dans les cours pour obtenir une fiche rapide."
+        tip="Raccourci clavier global : Ctrl+K (ou Cmd+K sur Mac)."
+        placement="top"
+        align="right"
+        className="fixed bottom-20 right-3 z-40 md:bottom-5 md:right-5"
       >
-        <Sparkles className="h-4 w-4 text-sky-400" />
-        <span>Demander à Lia</span>
-        <kbd className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-sky-300 dark:border-slate-600 dark:bg-slate-900">
-          Ctrl+K
-        </kbd>
-      </button>
+        <button
+          type="button"
+          onClick={() => setAssistantOpen(true)}
+          className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white shadow-lg transition-transform hover:-translate-y-0.5 hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500 sm:gap-2 sm:px-4 sm:py-2.5 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700"
+        >
+          <Sparkles className="h-4 w-4 text-sky-400" />
+          <span className="sm:hidden">Lia</span>
+          <span className="hidden sm:inline">Demander à Lia</span>
+          <kbd className="hidden md:inline-flex rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-sky-300 dark:border-slate-600 dark:bg-slate-900">
+            Ctrl+K
+          </kbd>
+        </button>
+      </LearningSpotlight>
 
       <AssistantPanel
         isOpen={assistantOpen}
@@ -911,13 +1199,33 @@ export default function HomePage() {
         totalSteps={totalSteps}
         exploredCount={exploredModuleIds.length}
         totalModules={COURSE_MODULES.length}
+        userStats={userStats}
         onNavigateTab={(tab) => handleSelectTab(tab)}
+      />
+
+      <SessionSummaryModal
+        summary={sessionSummary}
+        onClose={() => setSessionSummary(null)}
+      />
+
+      <SettingsModal
+        isOpen={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        learningMode={learningMode}
+        onToggleLearningMode={() => setLearningMode((prev) => !prev)}
+        trainingMode={trainingMode}
+        onToggleTrainingMode={() => setTrainingMode((prev) => !prev)}
       />
 
       <DuelModal
         isOpen={duelOpen}
         onClose={() => setDuelOpen(false)}
-        onCommandSuccess={() => recordSuccessfulCommand(1)}
+        onCommandSuccess={() => {
+          recordSuccessfulCommand(1);
+          playCommandSuccessSound();
+        }}
         onAskLia={handleAskLia}
       />
     </div>

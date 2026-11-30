@@ -55,26 +55,26 @@ export default function ExamModal({
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs dark:bg-black/70">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-0 backdrop-blur-xs sm:p-4 dark:bg-black/70">
           <motion.div
             initial={{ opacity: 0, scale: 0.98, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.98, y: 8 }}
             transition={{ duration: 0.18 }}
-            className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900"
+            className="flex h-[100dvh] w-full flex-col overflow-hidden bg-white shadow-xl sm:h-auto sm:max-h-[90vh] sm:max-w-2xl sm:rounded-2xl sm:border sm:border-slate-200 dark:bg-slate-900 sm:dark:border-slate-800"
           >
             {/* Header */}
-            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 dark:border-slate-800">
-              <div className="flex items-center gap-2.5">
-                <Award className="h-5 w-5 text-sky-600 dark:text-sky-400" />
-                <h2 className="font-display text-lg font-bold text-slate-900 dark:text-slate-100">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-3 sm:px-6 sm:py-4 dark:border-slate-800">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <Award className="h-5 w-5 shrink-0 text-sky-600 dark:text-sky-400" />
+                <h2 className="truncate font-display text-base font-bold text-slate-900 sm:text-lg dark:text-slate-100">
                   Examen Blanc GNU/Linux
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                 aria-label="Fermer"
               >
                 <X className="h-5 w-5" />
@@ -82,7 +82,7 @@ export default function ExamModal({
             </div>
 
             {/* Body */}
-            <div className="terminal-scroll flex-1 overflow-y-auto p-6">
+            <div className="terminal-scroll flex-1 overflow-y-auto p-4 sm:p-6">
               {!finished ? (
                 <div className="space-y-6">
                   {/* Progress */}
@@ -230,7 +230,7 @@ export default function ExamModal({
             </div>
 
             {/* Footer */}
-            <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-6 py-3.5 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-3 pb-safe sm:px-6 sm:py-3.5 dark:border-slate-800 dark:bg-slate-900">
               {!finished ? (
                 <>
                   <button
