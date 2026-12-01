@@ -27,9 +27,9 @@ export default function PWAInstallButton() {
         onClick={handleClick}
         title="Installer LinuxLab sur votre appareil"
         aria-label="Installer l'application LinuxLab"
-        className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-2 text-xs font-semibold text-sky-700 whitespace-nowrap transition-colors hover:bg-sky-100 focus:outline-none focus:ring-2 focus:ring-sky-500 sm:px-2.5 dark:border-sky-800/80 dark:bg-sky-950/50 dark:text-sky-300 dark:hover:bg-sky-900/60"
+        className="inline-flex h-8 w-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 text-xs font-semibold text-sky-700 whitespace-nowrap transition-colors hover:bg-sky-100 focus:outline-none focus:ring-2 focus:ring-sky-500 sm:h-9 sm:w-auto sm:px-2.5 dark:border-sky-800/80 dark:bg-sky-950/50 dark:text-sky-300 dark:hover:bg-sky-900/60"
       >
-        <Download className="h-4 w-4 shrink-0" />
+        <Download className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
         <span className="hidden lg:inline">Installer</span>
       </button>
 

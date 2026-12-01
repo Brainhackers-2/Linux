@@ -469,7 +469,7 @@ export default function HomePage() {
 
       const isValidCommand = !activeAuth && !res.error && rawCommand.trim().length > 0;
       if (isValidCommand) {
-        recordSuccessfulCommand(1);
+        recordSuccessfulCommand(1, rawCommand);
       }
 
       const nextRoot = current.hasUsedRoot || res.nextState.currentUser === 'root';
