@@ -9,7 +9,7 @@ import React, {
   useSyncExternalStore,
 } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ArrowRight, BookOpen, Terminal as TerminalIcon, CheckSquare, Sparkles, Trophy, X, GraduationCap } from 'lucide-react';
+import { ArrowRight, BookOpen, Terminal as TerminalIcon, CheckSquare, Sparkles, Trophy, X, GraduationCap, Lock } from 'lucide-react';
 import TopNav, { AppTab } from '@/components/TopNav';
 import LinuxTerminal, { TerminalEntry } from '@/components/LinuxTerminal';
 import DailyChallengeCard from '@/components/DailyChallengeCard';
@@ -45,6 +45,7 @@ import {
   evaluateBadges,
 } from '@/lib/data/badges';
 import {
+  DailyDifficulty,
   getDailyChallengeForDate,
   getMsUntilNextDay,
   formatCountdown,
@@ -151,6 +152,9 @@ export default function HomePage() {
   const [examOpen, setExamOpen] = useState(false);
   const [badgesOpen, setBadgesOpen] = useState(false);
   const [duelOpen, setDuelOpen] = useState(false);
+  const [inviteRoomCode, setInviteRoomCode] = useState<string | null>(null);
+  const [isCompetitionActive, setIsCompetitionActive] = useState(false);
+  const [competitionCheatSignal, setCompetitionCheatSignal] = useState(0);
   const [badgeToast, setBadgeToast] = useState<BadgeDefinition | null>(null);
   const [terminalFocusSignal, setTerminalFocusSignal] = useState(0);
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -162,6 +166,7 @@ export default function HomePage() {
   const [liaLoading, setLiaLoading] = useState(false);
   const [liaError, setLiaError] = useState<string | null>(null);
   const [liaExerciseMeta, setLiaExerciseMeta] = useState<{ title?: string; prompt?: string }>({});
+  const [dailyDifficulty, setDailyDifficulty] = useState<DailyDifficulty>('Intermédiaire');
   const [selectionAsk, setSelectionAsk] = useState<{
     text: string;
     top: number;
@@ -217,6 +222,11 @@ export default function HomePage() {
         return;
       }
 
+      if (isCompetitionActive) {
+        setSelectionAsk(null);
+        return;
+      }
+
       const sel = window.getSelection();
       if (!sel || sel.isCollapsed) {
         setSelectionAsk(null);
@@ -257,6 +267,13 @@ export default function HomePage() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setSelectionAsk(null);
+        if (isCompetitionActive) {
+          setCompetitionCheatSignal((n) => n + 1);
+          setLiaError(
+            "Triche détectée : l'assistant IA Lia est interdit pendant les compétitions."
+          );
+          return;
+        }
         setAssistantOpen((prev) => !prev);
         return;
       }
@@ -279,6 +296,17 @@ export default function HomePage() {
       document.removeEventListener('mousedown', handleMouseDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
+  }, [isCompetitionActive]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const duelCode = params.get('duel')?.trim().toUpperCase();
+    if (!duelCode) return;
+    const id = requestAnimationFrame(() => {
+      setInviteRoomCode(duelCode);
+      setDuelOpen(true);
+    });
+    return () => cancelAnimationFrame(id);
   }, []);
 
   useEffect(() => {
@@ -533,6 +561,7 @@ export default function HomePage() {
         setSessionSummary({
           reason: 'close',
           commands: res.nextState.history.slice(-5),
+          allCommands: [...res.nextState.history],
           modifiedFiles: res.nextState.recentModifiedFiles || [],
           user: res.nextState.currentUser,
           cwd: res.nextState.cwd,
@@ -574,6 +603,7 @@ export default function HomePage() {
     setSessionSummary({
       reason: 'reset',
       commands: current.vfs.history.slice(-5),
+      allCommands: [...current.vfs.history],
       modifiedFiles: current.vfs.recentModifiedFiles || [],
       user: current.vfs.currentUser,
       cwd: current.vfs.cwd,
@@ -597,6 +627,7 @@ export default function HomePage() {
     setSessionSummary({
       reason: 'close',
       commands: current.vfs.history.slice(-5),
+      allCommands: [...current.vfs.history],
       modifiedFiles: current.vfs.recentModifiedFiles || [],
       user: current.vfs.currentUser,
       cwd: current.vfs.cwd,
@@ -688,14 +719,26 @@ export default function HomePage() {
       activeExercisePrompt: liaExerciseMeta.prompt,
       lastCommand: lastEntry?.command,
       lastError: lastEntry?.error,
+      dailyDifficulty,
     }),
-    [activeTab, vfs.cwd, vfs.currentUser, liaExerciseMeta, lastEntry]
+    [activeTab, vfs.cwd, vfs.currentUser, liaExerciseMeta, lastEntry, dailyDifficulty]
   );
 
   const sendLiaMessage = useCallback(
-    async (text: string, overrideMeta?: { title?: string; prompt?: string }) => {
+    async (
+      text: string,
+      overrideMeta?: { title?: string; prompt?: string; dailyDifficulty?: DailyDifficulty }
+    ) => {
       const clean = text.trim();
       if (!clean || liaLoading) return;
+
+      if (isCompetitionActive) {
+        setCompetitionCheatSignal((n) => n + 1);
+        setLiaError(
+          "Triche détectée : l'assistant IA Lia est interdit pendant les compétitions."
+        );
+        return;
+      }
 
       setLiaError(null);
       const userMsg: AssistantMessage = {
@@ -711,6 +754,7 @@ export default function HomePage() {
         ...assistantContext,
         activeExerciseTitle: overrideMeta?.title ?? assistantContext.activeExerciseTitle,
         activeExercisePrompt: overrideMeta?.prompt ?? assistantContext.activeExercisePrompt,
+        dailyDifficulty: overrideMeta?.dailyDifficulty ?? assistantContext.dailyDifficulty,
       };
 
       try {
@@ -752,17 +796,35 @@ export default function HomePage() {
         setLiaLoading(false);
       }
     },
-    [assistantContext, liaLoading, liaMessages]
+    [assistantContext, isCompetitionActive, liaLoading, liaMessages]
   );
 
   const handleAskLia = useCallback(
-    (question: string, meta?: { title: string; prompt: string }) => {
-      setLiaExerciseMeta(meta || {});
+    (
+      question: string,
+      meta?: { title: string; prompt: string; dailyDifficulty?: DailyDifficulty }
+    ) => {
+      if (isCompetitionActive) {
+        setCompetitionCheatSignal((n) => n + 1);
+        setLiaError(
+          "Triche détectée : l'assistant IA Lia est interdit pendant les compétitions."
+        );
+        return;
+      }
+      setLiaExerciseMeta(meta ? { title: meta.title, prompt: meta.prompt } : {});
       setAssistantOpen(true);
       void sendLiaMessage(question, meta);
     },
-    [sendLiaMessage]
+    [isCompetitionActive, sendLiaMessage]
   );
+
+  const handleCompetitionActiveChange = useCallback((active: boolean) => {
+    setIsCompetitionActive(active);
+    if (active) {
+      setAssistantOpen(false);
+      setSelectionAsk(null);
+    }
+  }, []);
 
   const handleRunFromLia = useCallback(
     (command: string) => {
@@ -902,6 +964,8 @@ export default function HomePage() {
                     isSolved={isDailySolved}
                     currentUser={vfs.currentUser}
                     isAuthPending={Boolean(vfs.pendingAuth)}
+                    selectedDifficulty={dailyDifficulty}
+                    onSelectDifficulty={setDailyDifficulty}
                     onExecuteQuick={(cmd) => {
                       handleExecuteCommand(cmd);
                       setTerminalFocusSignal((n) => n + 1);
@@ -1134,15 +1198,40 @@ export default function HomePage() {
       >
         <button
           type="button"
-          onClick={() => setAssistantOpen(true)}
-          className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white shadow-lg transition-transform hover:-translate-y-0.5 hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500 sm:gap-2 sm:px-4 sm:py-2.5 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700"
+          onClick={() => {
+            if (isCompetitionActive) {
+              setCompetitionCheatSignal((n) => n + 1);
+              return;
+            }
+            setAssistantOpen(true);
+          }}
+          title={
+            isCompetitionActive
+              ? 'Assistant IA bloqué pendant la compétition (Anti-triche)'
+              : 'Demander à Lia (Ctrl+K)'
+          }
+          className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold text-white shadow-lg transition-transform sm:gap-2 sm:px-4 sm:py-2.5 sm:text-sm ${
+            isCompetitionActive
+              ? 'cursor-not-allowed border-rose-700 bg-rose-900/95 opacity-90'
+              : 'border-slate-800 bg-slate-900 hover:-translate-y-0.5 hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700'
+          }`}
         >
-          <Sparkles className="h-4 w-4 text-sky-400" />
-          <span className="sm:hidden">Lia</span>
-          <span className="hidden sm:inline">Demander à Lia</span>
-          <kbd className="hidden md:inline-flex rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-sky-300 dark:border-slate-600 dark:bg-slate-900">
-            Ctrl+K
-          </kbd>
+          {isCompetitionActive ? (
+            <>
+              <Lock className="h-4 w-4 text-rose-300" />
+              <span className="sm:hidden">IA bloquée</span>
+              <span className="hidden sm:inline">IA bloquée (Compétition)</span>
+            </>
+          ) : (
+            <>
+              <Sparkles className="h-4 w-4 text-sky-400" />
+              <span className="sm:hidden">Lia</span>
+              <span className="hidden sm:inline">Demander à Lia</span>
+              <kbd className="hidden md:inline-flex rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-sky-300 dark:border-slate-600 dark:bg-slate-900">
+                Ctrl+K
+              </kbd>
+            </>
+          )}
         </button>
       </LearningSpotlight>
 
@@ -1153,6 +1242,7 @@ export default function HomePage() {
         messages={liaMessages}
         loading={liaLoading}
         errorMsg={liaError}
+        competitionLocked={isCompetitionActive}
         onSendMessage={(txt) => void sendLiaMessage(txt)}
         onResetChat={() => {
           setLiaMessages([INITIAL_LIA_WELCOME]);
@@ -1220,13 +1310,17 @@ export default function HomePage() {
       />
 
       <DuelModal
+        key={inviteRoomCode || 'duel-default'}
         isOpen={duelOpen}
+        initialRoomCode={inviteRoomCode}
         onClose={() => setDuelOpen(false)}
         onCommandSuccess={() => {
           recordSuccessfulCommand(1);
           playCommandSuccessSound();
         }}
         onAskLia={handleAskLia}
+        onCompetitionActiveChange={handleCompetitionActiveChange}
+        cheatSignal={competitionCheatSignal}
       />
     </div>
   );

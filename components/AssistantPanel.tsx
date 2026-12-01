@@ -11,8 +11,11 @@ import {
   Trash2,
   Loader2,
   AlertCircle,
+  ShieldAlert,
+  Lock,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import type { DailyDifficulty } from '@/lib/data/dailyChallenge';
 
 export interface AssistantMessage {
   id: string;
@@ -28,6 +31,7 @@ export interface AssistantContext {
   activeExercisePrompt?: string;
   lastCommand?: string;
   lastError?: string;
+  dailyDifficulty?: DailyDifficulty;
 }
 
 interface AssistantPanelProps {
@@ -37,6 +41,7 @@ interface AssistantPanelProps {
   messages: AssistantMessage[];
   loading: boolean;
   errorMsg: string | null;
+  competitionLocked?: boolean;
   onSendMessage: (text: string) => void;
   onResetChat: () => void;
   onRunInTerminal: (command: string) => void;
@@ -198,6 +203,7 @@ export default function AssistantPanel({
   messages,
   loading,
   errorMsg,
+  competitionLocked = false,
   onSendMessage,
   onResetChat,
   onRunInTerminal,
@@ -224,7 +230,7 @@ export default function AssistantPanel({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const clean = input.trim();
-    if (!clean || loading) return;
+    if (!clean || loading || competitionLocked) return;
     setInput('');
     onSendMessage(clean);
   };
@@ -233,7 +239,7 @@ export default function AssistantPanel({
     if (e.key === 'Enter' && (!e.shiftKey || e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       const clean = input.trim();
-      if (!clean || loading) return;
+      if (!clean || loading || competitionLocked) return;
       setInput('');
       onSendMessage(clean);
     }
@@ -242,6 +248,11 @@ export default function AssistantPanel({
   const quickPrompts = [
     ...(context.lastError
       ? [`Pourquoi ma commande "${context.lastCommand}" a renvoyé l'erreur : ${context.lastError} ?`]
+      : []),
+    ...(context.dailyDifficulty
+      ? [
+          `Génère un autre défi GNU/Linux du jour de niveau ${context.dailyDifficulty} exécutable dans LinuxLab`,
+        ]
       : []),
     ...(context.activeExercisePrompt
       ? [`Aide-moi pas à pas sur cet exercice : ${context.activeExercisePrompt}`]
@@ -274,7 +285,11 @@ export default function AssistantPanel({
                     Lia — Expert GNU/Linux
                   </h2>
                   <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                    Contexte : {context.currentUser}@linuxlab · {context.currentCwd}
+                    {competitionLocked
+                      ? 'Verrouillée pendant la compétition en cours'
+                      : `Contexte : ${context.currentUser}@linuxlab · ${context.currentCwd}${
+                          context.dailyDifficulty ? ` · Défi ${context.dailyDifficulty}` : ''
+                        }`}
                   </p>
                 </div>
               </div>
@@ -349,6 +364,15 @@ export default function AssistantPanel({
               )}
             </div>
 
+            {competitionLocked && (
+              <div className="flex items-start gap-2.5 border-t border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-200">
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                <span>
+                  <strong>Anti-triche Compétition :</strong> l’assistant IA Lia est bloqué pendant les compétitions. Toute tentative d’utilisation pendant une manche est signalée comme triche.
+                </span>
+              </div>
+            )}
+
             {/* Quick Prompts */}
             <div className="border-t border-slate-100 bg-white px-3.5 py-2 sm:px-4 sm:py-2.5 dark:border-slate-800 dark:bg-slate-900">
               <div className="terminal-scroll flex gap-1.5 overflow-x-auto pb-1">
@@ -356,9 +380,9 @@ export default function AssistantPanel({
                   <button
                     key={qp}
                     type="button"
-                    disabled={loading}
+                    disabled={loading || competitionLocked}
                     onClick={() => onSendMessage(qp)}
-                    className="shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-sky-300 hover:bg-sky-50 hover:text-sky-800 disabled:opacity-50 sm:py-1 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-sky-500 dark:hover:bg-sky-950/50 dark:hover:text-sky-300"
+                    className="shrink-0 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-sky-300 hover:bg-sky-50 hover:text-sky-800 disabled:cursor-not-allowed disabled:opacity-50 sm:py-1 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-sky-500 dark:hover:bg-sky-950/50 dark:hover:text-sky-300"
                   >
                     {qp.length > 44 ? qp.slice(0, 44) + '…' : qp}
                   </button>
@@ -375,18 +399,23 @@ export default function AssistantPanel({
                 ref={textareaRef}
                 rows={2}
                 value={input}
+                disabled={competitionLocked}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Posez une question sur n'importe quelle commande Linux..."
-                className="min-w-0 flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-base text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none sm:px-3.5 sm:py-2.5 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-800"
+                placeholder={
+                  competitionLocked
+                    ? 'IA Lia bloquée pendant la compétition...'
+                    : "Posez une question sur n'importe quelle commande Linux..."
+                }
+                className="min-w-0 flex-1 resize-none rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-base text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:bg-white focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 sm:px-3.5 sm:py-2.5 sm:text-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-800"
               />
               <button
                 type="submit"
-                disabled={loading || !input.trim()}
+                disabled={loading || competitionLocked || !input.trim()}
                 className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-sky-600 text-white transition-colors hover:bg-sky-700 disabled:cursor-not-allowed disabled:bg-slate-300 sm:h-10 sm:w-10 dark:disabled:bg-slate-700"
                 aria-label="Envoyer"
               >
-                <Send className="h-4 w-4" />
+                {competitionLocked ? <Lock className="h-4 w-4" /> : <Send className="h-4 w-4" />}
               </button>
             </form>
           </motion.aside>

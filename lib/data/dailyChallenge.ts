@@ -4,6 +4,14 @@ import {
   generateDrillChallenge,
 } from '@/lib/data/drillGenerator';
 
+export type DailyDifficulty = 'Débutant' | 'Intermédiaire' | 'Avancé';
+
+export const DAILY_DIFFICULTIES: readonly DailyDifficulty[] = [
+  'Débutant',
+  'Intermédiaire',
+  'Avancé',
+];
+
 export interface DailyChallengeInfo {
   dateKey: string;
   formattedDate: string;

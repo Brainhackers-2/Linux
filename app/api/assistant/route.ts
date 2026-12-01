@@ -18,6 +18,7 @@ interface AssistantContextInput {
   activeExercisePrompt?: string;
   lastCommand?: string;
   lastError?: string;
+  dailyDifficulty?: string;
 }
 
 const SYSTEM_PROMPT = `Tu es **Lia**, un professeur et administrateur système senior expert en GNU/Linux.
@@ -47,7 +48,11 @@ TES RÈGLES PÉDAGOGIQUES :
 - Quand tu donnes des commandes à tester dans le simulateur LinuxLab, mets-les dans un bloc \`\`\`bash ... \`\`\` pour que l'étudiant puisse les exécuter en un clic.
 - Dans le terminal LinuxLab, les droits root sont authentiquement appliqués : si une commande d'administration (\`useradd\`, \`groupadd\`, \`usermod\`, \`userdel\`, \`chown\`, \`passwd -d\`, \`cat /etc/shadow\`, \`cd /root\`, etc.) échoue par manque de permission, explique à l'étudiant qu'il doit passer super-utilisateur avec \`su -\` (mot de passe simulé : \`root\`, puis \`exit\` pour quitter) ou utiliser \`sudo <commande>\` (mot de passe simulé : \`etudiant\`).
 - Si l'étudiant bloque sur un exercice, guide-le pas à pas puis donne la solution complète s'il la demande.
-- Si l'étudiant demande un exercice supplémentaire, propose un énoncé clair avec objectifs et commandes vérifiables dans le terminal LinuxLab.`;
+- Si l'étudiant demande un exercice supplémentaire ou un Défi du jour selon un niveau de difficulté (\`Débutant\`, \`Intermédiaire\`, \`Avancé\` indiqué dans le contexte), génère immédiatement un énoncé clair, vérifiable dans le simulateur LinuxLab (fichiers déjà présents comme \`~/Desktop/tuto.txt\`, \`~/carnet-adresse\`, \`~/globbing/\`, \`/etc/passwd\`, \`/dev/\`, ou création dans \`~\`) avec :
+  - Niveau **Débutant** : 1 commande simple et fondamentale (\`ls\`, \`cd\`, \`mkdir\`, \`touch\`, \`cat\`, \`head\`, \`tail\`, \`grep\` basique).
+  - Niveau **Intermédiaire** : combinaison avec pipe (\`|\`), redirection (\`>\`, \`>>\`), tri/découpe (\`cut\`, \`sort\`, \`wc\`), droits \`chmod\` ou recherche \`find\`.
+  - Niveau **Avancé** : administration système (\`su -\` / \`sudo\`, \`useradd\`, \`usermod\`, \`chown\`), droits spéciaux (\`SUID\`/\`SGID\`/sticky bit), expressions régulières avancées, archives \`tar\` ou \`find -exec\`.
+  Inclus un indice discret et termine par une commande de vérification ou d'amorce dans un bloc \`\`\`bash ... \`\`\`.`;
 
 const PLACEHOLDER_KEYS = new Set([
   'MY_GEMINI_API_KEY',
@@ -371,12 +376,16 @@ export async function POST(req: NextRequest) {
     activeExercisePrompt: sanitizeString(rawCtx.activeExercisePrompt, 600),
     lastCommand: sanitizeString(rawCtx.lastCommand, 300),
     lastError: sanitizeString(rawCtx.lastError, 400),
+    dailyDifficulty: sanitizeString(rawCtx.dailyDifficulty, 30),
   };
 
   const contextLines: string[] = [];
   if (ctx.activeTab) contextLines.push(`Onglet actif : ${ctx.activeTab}`);
   if (ctx.currentUser) contextLines.push(`Utilisateur terminal : ${ctx.currentUser}`);
   if (ctx.currentCwd) contextLines.push(`Répertoire courant : ${ctx.currentCwd}`);
+  if (ctx.dailyDifficulty) {
+    contextLines.push(`Niveau de difficulté choisi pour le Défi du jour : ${ctx.dailyDifficulty}`);
+  }
   if (ctx.activeExerciseTitle) contextLines.push(`Série / Module actif : ${ctx.activeExerciseTitle}`);
   if (ctx.activeExercisePrompt) contextLines.push(`Exercice affiché : ${ctx.activeExercisePrompt}`);
   if (ctx.lastCommand) contextLines.push(`Dernière commande tapée : ${ctx.lastCommand}`);

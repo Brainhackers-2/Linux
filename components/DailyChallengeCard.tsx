@@ -13,8 +13,13 @@ import {
   Check,
   Terminal as TerminalIcon,
   ShieldAlert,
+  Gauge,
 } from 'lucide-react';
-import { DailyChallengeInfo } from '@/lib/data/dailyChallenge';
+import {
+  DailyChallengeInfo,
+  DailyDifficulty,
+  DAILY_DIFFICULTIES,
+} from '@/lib/data/dailyChallenge';
 
 interface DailyChallengeCardProps {
   daily: DailyChallengeInfo | null;
@@ -22,11 +27,25 @@ interface DailyChallengeCardProps {
   isSolved: boolean;
   currentUser: string;
   isAuthPending: boolean;
+  selectedDifficulty: DailyDifficulty;
+  onSelectDifficulty: (difficulty: DailyDifficulty) => void;
   onExecuteQuick: (command: string) => void;
   onFocusTerminal: () => void;
   onPassRoot: () => void;
-  onAskLia: (question: string, meta?: { title: string; prompt: string }) => void;
+  onAskLia: (
+    question: string,
+    meta?: { title: string; prompt: string; dailyDifficulty?: DailyDifficulty }
+  ) => void;
 }
+
+const DIFFICULTY_STYLES: Record<DailyDifficulty, string> = {
+  Débutant:
+    'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700/80 dark:bg-emerald-950/60 dark:text-emerald-200',
+  Intermédiaire:
+    'border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-700/80 dark:bg-sky-950/60 dark:text-sky-200',
+  Avancé:
+    'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700/80 dark:bg-amber-950/60 dark:text-amber-200',
+};
 
 export default function DailyChallengeCard({
   daily,
@@ -34,6 +53,8 @@ export default function DailyChallengeCard({
   isSolved,
   currentUser,
   isAuthPending,
+  selectedDifficulty,
+  onSelectDifficulty,
   onExecuteQuick,
   onFocusTerminal,
   onPassRoot,
@@ -131,6 +152,49 @@ export default function DailyChallengeCard({
             )}
           </div>
 
+          {/* Difficulty Selector -> triggers tailored Lia challenge via assistantContext */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200/80 bg-slate-50/70 px-3 py-2 dark:border-slate-800 dark:bg-slate-800/40">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300">
+              <Gauge className="h-3.5 w-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
+              <span>Défi personnalisé par Lia :</span>
+            </div>
+            <div
+              role="group"
+              aria-label="Choisir la difficulté du défi généré par Lia"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {DAILY_DIFFICULTIES.map((level) => {
+                const isSelected = selectedDifficulty === level;
+                return (
+                  <button
+                    key={level}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      onSelectDifficulty(level);
+                      onAskLia(
+                        `Génère-moi un Défi du jour GNU/Linux de niveau **${level}** adapté à mon environnement LinuxLab (thème suggéré : ${challenge.categoryLabel}), avec objectifs précis, indice discret et commande d'amorce exécutable.`,
+                        {
+                          title: `Défi du jour · ${level}`,
+                          prompt: `Niveau ${level} — Thème : ${challenge.categoryLabel} (${challenge.prompt})`,
+                          dailyDifficulty: level,
+                        }
+                      );
+                    }}
+                    className={`inline-flex min-h-[30px] items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                      isSelected
+                        ? DIFFICULTY_STYLES[level]
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-sky-300 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-sky-600 dark:hover:text-white'
+                    }`}
+                  >
+                    <Sparkles className="h-3 w-3 shrink-0 opacity-80" />
+                    <span>{level}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Prompt */}
           <p className="text-sm font-medium leading-relaxed text-slate-900 dark:text-slate-100">
             {challenge.prompt}
@@ -210,8 +274,12 @@ export default function DailyChallengeCard({
               type="button"
               onClick={() =>
                 onAskLia(
-                  `Aide-moi à comprendre et résoudre le défi du jour : "${challenge.prompt}"`,
-                  { title: 'Défi du jour', prompt: challenge.prompt }
+                  `Aide-moi à comprendre et résoudre le défi du jour (niveau ${selectedDifficulty}) : "${challenge.prompt}"`,
+                  {
+                    title: `Défi du jour · ${selectedDifficulty}`,
+                    prompt: challenge.prompt,
+                    dailyDifficulty: selectedDifficulty,
+                  }
                 )
               }
               className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:border-sky-300 hover:text-sky-700 sm:min-h-0 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-sky-500 dark:hover:text-sky-300"
@@ -241,7 +309,11 @@ export default function DailyChallengeCard({
                     onClick={() =>
                       onAskLia(
                         `Explique-moi en détail comment fonctionne cette commande du défi du jour : \`${challenge.solution}\`.`,
-                        { title: 'Défi du jour', prompt: challenge.solution }
+                        {
+                          title: `Défi du jour · ${selectedDifficulty}`,
+                          prompt: challenge.solution,
+                          dailyDifficulty: selectedDifficulty,
+                        }
                       )
                     }
                     className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium text-sky-700 hover:bg-sky-100 dark:text-sky-300 dark:hover:bg-sky-900/50"

@@ -139,10 +139,10 @@ export default function UserStatsBar({ stats, onOpenDuel }: UserStatsBarProps) {
             </div>
             <div className="min-w-0">
               <p className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-                Défi en duel (5 commandes)
+                Compétitions entre amis
               </p>
               <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                Affronter l’IA ou un ami en direct
+                Questions, minuteur & duel en direct
               </p>
             </div>
           </div>

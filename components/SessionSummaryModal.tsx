@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   X,
   Terminal,
@@ -12,6 +12,8 @@ import {
   RotateCcw,
   Power,
   CheckCircle2,
+  Download,
+  Check,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ModifiedFileRecord } from '@/lib/linux/vfs';
@@ -19,6 +21,7 @@ import { ModifiedFileRecord } from '@/lib/linux/vfs';
 export interface SessionSummaryData {
   reason: 'reset' | 'close';
   commands: string[];
+  allCommands?: string[];
   modifiedFiles: ModifiedFileRecord[];
   user: string;
   cwd: string;
@@ -59,13 +62,79 @@ export default function SessionSummaryModal({
   summary,
   onClose,
 }: SessionSummaryModalProps) {
+  const [exported, setExported] = useState(false);
+  const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isReset = summary?.reason === 'reset';
+
+  useEffect(() => {
+    return () => {
+      if (resetTimerRef.current) {
+        clearTimeout(resetTimerRef.current);
+      }
+    };
+  }, []);
+
+  const exportableCommands =
+    summary?.allCommands && summary.allCommands.length > 0
+      ? summary.allCommands
+      : summary?.commands ?? [];
+
+  const handleExportHistory = () => {
+    if (!summary || exportableCommands.length === 0) return;
+
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const dateStamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(
+      now.getDate()
+    )}_${pad(now.getHours())}-${pad(now.getMinutes())}`;
+    const readableDate = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(
+      now.getDate()
+    )} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+
+    const lines = [
+      '# LinuxLab — Historique des commandes',
+      `# Événement : ${isReset ? 'Réinitialisation du terminal' : 'Fermeture du terminal'}`,
+      `# Utilisateur : ${summary.user}`,
+      `# Répertoire : ${summary.cwd}`,
+      `# Date : ${readableDate}`,
+      `# Commandes enregistrées : ${exportableCommands.length}`,
+      '',
+      ...exportableCommands,
+      '',
+    ];
+
+    const blob = new Blob([lines.join('\n')], {
+      type: 'text/plain;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `linuxlab-historique-${dateStamp}.txt`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    setExported(true);
+    if (resetTimerRef.current) {
+      clearTimeout(resetTimerRef.current);
+    }
+    resetTimerRef.current = setTimeout(() => {
+      setExported(false);
+      resetTimerRef.current = null;
+    }, 2200);
+  };
+
+  const handleClose = () => {
+    setExported(false);
+    onClose();
+  };
 
   return (
     <AnimatePresence>
       {summary && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-0 backdrop-blur-xs sm:p-4 dark:bg-black/75">
-          <div className="fixed inset-0" onClick={onClose} />
+          <div className="fixed inset-0" onClick={handleClose} />
           <motion.div
             initial={{ opacity: 0, scale: 0.98, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -104,7 +173,7 @@ export default function SessionSummaryModal({
               </div>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={handleClose}
                 className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                 aria-label="Fermer le récapitulatif"
               >
@@ -223,13 +292,46 @@ export default function SessionSummaryModal({
                     : 'Vos TP et votre historique restent disponibles.'}
                 </span>
               </span>
-              <button
-                type="button"
-                onClick={onClose}
-                className="shrink-0 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-sky-600 dark:hover:bg-sky-500"
-              >
-                Fermer
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportHistory}
+                  disabled={exportableCommands.length === 0}
+                  title={
+                    exportableCommands.length === 0
+                      ? 'Aucune commande à exporter'
+                      : `Télécharger l'historique (${exportableCommands.length} commande${exportableCommands.length > 1 ? 's' : ''}) en .txt`
+                  }
+                  className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+                    exportableCommands.length === 0
+                      ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-600'
+                      : exported
+                        ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-sky-300 hover:bg-sky-50 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-sky-600 dark:hover:bg-sky-950/50 dark:hover:text-sky-300'
+                  }`}
+                >
+                  {exported ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" />
+                      <span>Exporté (.txt)</span>
+                    </>
+                  ) : (
+                    <>
+                      <Download className="h-3.5 w-3.5" />
+                      <span>
+                        Exporter l’historique ({exportableCommands.length})
+                      </span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  className="shrink-0 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-sky-600 dark:hover:bg-sky-500"
+                >
+                  Fermer
+                </button>
+              </div>
             </div>
           </motion.div>
         </div>
