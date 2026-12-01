@@ -43,9 +43,12 @@ import {
   pickCompetitionQuestions,
   pickTerminalChallenges,
   validateTerminalTask,
+  isExactTerminalSolution,
+  getTerminalStrictValidationState,
   buildCustomTerminalTask,
   normalizeDuelInput,
 } from '@/lib/data/duelChallenges';
+import { DuelTimer, formatDuelTimerMs } from '@/components/DuelTimer';
 import {
   createInitialVfs,
   executeCommandLine,
@@ -352,6 +355,7 @@ export default function DuelModal({
   const [showCustomBuilder, setShowCustomBuilder] = useState<boolean>(false);
   const [customQuestionInput, setCustomQuestionInput] = useState<string>('');
   const [customHintInput, setCustomHintInput] = useState<string>('');
+  const [customExpectedCmdInput, setCustomExpectedCmdInput] = useState<string>('');
   const [customCheckType, setCustomCheckType] =
     useState<TerminalCompetitionCheckType>('dir_exists');
   const [customTargetInput, setCustomTargetInput] = useState<string>('');
@@ -466,7 +470,9 @@ export default function DuelModal({
       const lsRes = executeCommandLine(inspectCmd, vfsState);
       const rows = terminalTasks.map((task) => ({
         task,
-        passed: validateTerminalTask(task, vfsState, cmdHist),
+        passed:
+          validateTerminalTask(task, vfsState, cmdHist) &&
+          cmdHist.some((cmd) => isExactTerminalSolution(cmd, task)),
       }));
       return {
         lsCommand: inspectCmd,
@@ -1481,6 +1487,13 @@ export default function DuelModal({
 
   const activeTerminalTask = terminalTasks[completedCount];
 
+  const strictMatchState = useMemo(() => {
+    if (!activeTerminalTask || activeFormat !== 'terminal' || phase !== 'racing') {
+      return null;
+    }
+    return getTerminalStrictValidationState(terminalInput, activeTerminalTask);
+  }, [activeTerminalTask, activeFormat, phase, terminalInput]);
+
   const handleShowTerminalHint = () => {
     if (!activeTerminalTask || phase !== 'racing') return;
     setRevealedHintIds((prev) => ({ ...prev, [activeTerminalTask.id]: true }));
@@ -1520,6 +1533,34 @@ export default function DuelModal({
       duelVfs.currentUser === 'root' ? '#' : '$'
     }`;
 
+    const exactMatch = activeTerminalTask
+      ? isExactTerminalSolution(raw, activeTerminalTask)
+      : false;
+    const baseCmd = raw.split(/\s+/)[0]?.toLowerCase() || '';
+    const isInspectionCmd =
+      !exactMatch &&
+      ['ls', 'pwd', 'clear', 'help', 'cat', 'cd', 'whoami'].includes(baseCmd);
+
+    if (!exactMatch && !isInspectionCmd) {
+      const nextMistakes = mistakes + 1;
+      setMistakes(nextMistakes);
+      setTerminalLog((prev) => [
+        ...prev,
+        {
+          id: `strict-err-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          kind: 'err',
+          prompt: promptStr,
+          command: raw,
+          error:
+            '✗ Validation stricte : la commande tapée ne correspond pas exactement à la solution attendue pour cette étape.',
+        },
+      ]);
+      if (mode === 'online') {
+        void pushOnlineProgress(completedCount, nextMistakes, false, null);
+      }
+      return;
+    }
+
     const res = executeCommandLine(raw, duelVfs);
     const nextVfs = res.nextState;
     const nextHistory = [...terminalCmdHistory, raw];
@@ -1551,12 +1592,16 @@ export default function DuelModal({
       return;
     }
 
-    if (activeTerminalTask && validateTerminalTask(activeTerminalTask, nextVfs, nextHistory)) {
+    if (
+      exactMatch &&
+      activeTerminalTask &&
+      validateTerminalTask(activeTerminalTask, nextVfs, nextHistory)
+    ) {
       const nextCompleted = completedCount + 1;
       nextLogs.push({
         id: `ok-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         kind: 'ok',
-        output: `✓ Bonne commande ! Étape ${nextCompleted}/${terminalTasks.length} comptabilisée.`,
+        output: `✓ Solution exacte validée ! Étape ${nextCompleted}/${terminalTasks.length} comptabilisée.`,
       });
       setTerminalLog(nextLogs);
       onCommandSuccess();
@@ -1608,6 +1653,7 @@ export default function DuelModal({
     const task = buildCustomTerminalTask({
       question: customQuestionInput,
       hint: customHintInput,
+      expectedCommand: customExpectedCmdInput,
       checkType: customCheckType,
       targetPath: customTargetInput,
       expectedText: customTextInput,
@@ -1615,6 +1661,7 @@ export default function DuelModal({
     setCustomTasks((prev) => [...prev, task]);
     setCustomQuestionInput('');
     setCustomHintInput('');
+    setCustomExpectedCmdInput('');
     setCustomTargetInput('');
     setCustomTextInput('');
   };
@@ -1957,9 +2004,16 @@ export default function DuelModal({
                       <span>Minuteur : {formatCountdownMMSS(remainingTimerMs)}</span>
                     </span>
                   )}
-                  <span className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-mono text-xs font-semibold text-slate-700 tabular-nums dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                    {formatRaceTime(liveClockMs)}
-                  </span>
+                  <DuelTimer
+                    isRunning={phase === 'racing' && playerFinishMs === null && !cheated}
+                    startAtMs={startAtMs}
+                    clockOffsetMs={mode === 'online' ? clockOffsetMs : 0}
+                    fixedElapsedMs={
+                      phase === 'finished' ? (playerFinishMs ?? elapsedRaceMs) : playerFinishMs
+                    }
+                    showIcon
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                  />
                 </div>
               )}
             </div>
@@ -2223,6 +2277,19 @@ export default function DuelModal({
                                 </div>
                               </div>
 
+                              <div>
+                                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                                  Solution exacte attendue sur le terminal (optionnel, déduite auto sinon)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={customExpectedCmdInput}
+                                  onChange={(e) => setCustomExpectedCmdInput(e.target.value)}
+                                  placeholder="Ex: mkdir mon_projet ou touch notes.txt"
+                                  className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-900 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                                />
+                              </div>
+
                               {customTasks.length > 0 && (
                                 <div className="space-y-1.5 border-t border-slate-100 pt-2 dark:border-slate-800">
                                   {customTasks.map((ct, idx) => (
@@ -2236,6 +2303,9 @@ export default function DuelModal({
                                         </span>
                                         <span className="ml-2 text-[11px] text-amber-700 dark:text-amber-300">
                                           Indice : {ct.hint}
+                                        </span>
+                                        <span className="ml-2 font-mono text-[11px] text-emerald-700 dark:text-emerald-300">
+                                          [{ct.expectedCommand}]
                                         </span>
                                       </div>
                                       <button
@@ -2884,9 +2954,23 @@ export default function DuelModal({
                                   {isSelf ? ' (vous)' : ''}
                                 </span>
                               </span>
-                              <span className="font-mono text-sky-700 tabular-nums dark:text-sky-400">
-                                {p.completedCount}/{activeCount}
-                                {p.elapsedMs !== null ? ` · ${formatRaceTime(p.elapsedMs)}` : ''}
+                              <span className="flex items-center gap-1.5 font-mono text-sky-700 tabular-nums dark:text-sky-400">
+                                <span>
+                                  {p.completedCount}/{activeCount}
+                                </span>
+                                <span aria-hidden="true">·</span>
+                                <DuelTimer
+                                  isRunning={
+                                    phase === 'racing' &&
+                                    !p.finished &&
+                                    !p.cheated &&
+                                    p.elapsedMs === null
+                                  }
+                                  startAtMs={startAtMs}
+                                  clockOffsetMs={clockOffsetMs}
+                                  fixedElapsedMs={p.cheated ? (p.elapsedMs ?? 0) : p.elapsedMs}
+                                  className="text-[11px]"
+                                />
                               </span>
                             </div>
                             <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
@@ -2915,8 +2999,16 @@ export default function DuelModal({
                                 : p2Name || 'Joueur 2'
                               : 'Vous'}
                           </span>
-                          <span className="font-mono text-sky-700 tabular-nums dark:text-sky-400">
-                            {completedCount}/{activeCount} · {formatRaceTime(liveClockMs)}
+                          <span className="flex items-center gap-1.5 font-mono text-sky-700 tabular-nums dark:text-sky-400">
+                            <span>
+                              {completedCount}/{activeCount}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <DuelTimer
+                              isRunning={phase === 'racing' && playerFinishMs === null && !cheated}
+                              startAtMs={startAtMs}
+                              fixedElapsedMs={playerFinishMs}
+                            />
                           </span>
                         </div>
                         <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
@@ -2936,11 +3028,23 @@ export default function DuelModal({
                             <span className="text-slate-900 dark:text-slate-100">
                               {AI_SPEED_CONFIG[aiDifficulty].label}
                             </span>
-                            <span className="font-mono text-amber-700 tabular-nums dark:text-amber-400">
-                              {aiState.completedCount}/{activeCount}
-                              {aiState.totalMs !== null
-                                ? ` · ${formatRaceTime(aiState.totalMs)}`
-                                : ''}
+                            <span className="flex items-center gap-1.5 font-mono text-amber-700 tabular-nums dark:text-amber-400">
+                              <span>
+                                {aiState.completedCount}/{activeCount}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <DuelTimer
+                                isRunning={
+                                  phase === 'racing' && !aiState.finished && aiState.totalMs === null
+                                }
+                                startAtMs={startAtMs}
+                                fixedElapsedMs={
+                                  aiState.totalMs ??
+                                  (timedOutLocally
+                                    ? (playerFinishMs ?? activeTimeLimitSec * 1000)
+                                    : null)
+                                }
+                              />
                             </span>
                           </div>
                           <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
@@ -2962,12 +3066,22 @@ export default function DuelModal({
                                 ? `${p2Name || 'Joueur 2'} (À suivre)`
                                 : `${p1Name || 'Joueur 1'} (Score cible)`}
                             </span>
-                            <span className="font-mono text-amber-700 tabular-nums dark:text-amber-400">
-                              {p1Result
-                                ? `${p1Result.completedCount}/${activeCount} · ${formatRaceTime(
-                                    p1Result.elapsedMs
-                                  )}`
-                                : 'En attente'}
+                            <span className="flex items-center gap-1.5 font-mono text-amber-700 tabular-nums dark:text-amber-400">
+                              {p1Result ? (
+                                <>
+                                  <span>
+                                    {p1Result.completedCount}/{activeCount}
+                                  </span>
+                                  <span aria-hidden="true">·</span>
+                                  <DuelTimer
+                                    isRunning={false}
+                                    startAtMs={0}
+                                    fixedElapsedMs={p1Result.elapsedMs}
+                                  />
+                                </>
+                              ) : (
+                                'En attente'
+                              )}
                             </span>
                           </div>
                           <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
@@ -3238,6 +3352,35 @@ export default function DuelModal({
                           ))}
                         </div>
 
+                        {strictMatchState && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/90 bg-slate-900/60 px-3.5 py-2 text-[11px]">
+                            <span
+                              className={`font-medium ${
+                                strictMatchState.status === 'exact'
+                                  ? 'text-emerald-400'
+                                  : strictMatchState.status === 'prefix'
+                                    ? 'text-sky-300'
+                                    : strictMatchState.status === 'mismatch'
+                                      ? 'text-rose-400'
+                                      : 'text-slate-400'
+                              }`}
+                            >
+                              {strictMatchState.status === 'exact'
+                                ? '✓ Validation stricte : solution exacte ! Appuyez sur Entrée pour valider.'
+                                : strictMatchState.status === 'prefix'
+                                  ? `Validation stricte en direct : saisie conforme (${strictMatchState.matchedPrefixLength}/${strictMatchState.expectedLength} car.)`
+                                  : strictMatchState.status === 'mismatch'
+                                    ? `✗ Validation stricte : écart détecté au caractère ${
+                                        (strictMatchState.mismatchIndex ?? 0) + 1
+                                      } (ou tapez ls / pwd / indice)`
+                                    : `Validation stricte active : tapez exactement la solution attendue (${strictMatchState.expectedLength} car.)`}
+                            </span>
+                            <span className="font-mono text-slate-500 tabular-nums">
+                              {strictMatchState.matchedPrefixLength}/{strictMatchState.expectedLength}
+                            </span>
+                          </div>
+                        )}
+
                         <form
                           onSubmit={handleTerminalMissionSubmit}
                           className="flex items-center gap-2 border-t border-slate-800 bg-slate-900/90 px-3.5 py-2.5"
@@ -3251,7 +3394,7 @@ export default function DuelModal({
                             value={terminalInput}
                             onChange={(e) => setTerminalInput(e.target.value)}
                             onKeyDown={handleTerminalInputKeyDown}
-                            placeholder="Tapez une commande Linux (ex: mkdir ..., touch ..., ls -la)..."
+                            placeholder="Tapez exactement la commande Linux attendue..."
                             spellCheck={false}
                             autoComplete="off"
                             autoCapitalize="off"
@@ -3356,7 +3499,7 @@ export default function DuelModal({
                               </span>{' '}
                               · Chrono :{' '}
                               <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
-                                {formatRaceTime(playerFinishMs ?? liveClockMs)}
+                                {formatDuelTimerMs(playerFinishMs ?? liveClockMs)}
                               </span>{' '}
                               · Erreurs : {mistakes}
                             </p>

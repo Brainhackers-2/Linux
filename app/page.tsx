@@ -9,7 +9,7 @@ import React, {
   useSyncExternalStore,
 } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ArrowRight, BookOpen, Terminal as TerminalIcon, CheckSquare, Sparkles, Trophy, X, GraduationCap, Lock } from 'lucide-react';
+import { ArrowRight, BookOpen, Terminal as TerminalIcon, CheckSquare, Sparkles, Trophy, X, GraduationCap, Lock, Monitor } from 'lucide-react';
 import TopNav, { AppTab } from '@/components/TopNav';
 import LinuxTerminal, { TerminalEntry } from '@/components/LinuxTerminal';
 import DailyChallengeCard from '@/components/DailyChallengeCard';
@@ -18,6 +18,7 @@ import CourseReader from '@/components/CourseReader';
 import ExercisesWorkbench from '@/components/ExercisesWorkbench';
 import CommandAtlas from '@/components/CommandAtlas';
 import SimulatorsView from '@/components/SimulatorsView';
+import UbuntuDesktop from '@/components/ubuntu/UbuntuDesktop';
 import ExamModal from '@/components/ExamModal';
 import BadgesModal from '@/components/BadgesModal';
 import DuelModal from '@/components/DuelModal';
@@ -139,6 +140,7 @@ function getPromptForHistory(state: VfsState): string {
 export default function HomePage() {
   const [theme, toggleTheme] = useThemeMode();
   const [activeTab, setActiveTab] = useState<AppTab>('terminal');
+  const [lastMainTab, setLastMainTab] = useState<AppTab>('terminal');
   const session = usePersistedTerminalSession();
   const {
     vfs,
@@ -310,7 +312,11 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
-    const isTerminalContext = activeTab === 'terminal' || activeTab === 'exercices' || duelOpen;
+    const isTerminalContext =
+      activeTab === 'terminal' ||
+      activeTab === 'exercices' ||
+      activeTab === 'desktop' ||
+      duelOpen;
     if (!isTerminalContext) return;
 
     const timer = setInterval(() => {
@@ -423,6 +429,9 @@ export default function HomePage() {
 
   const handleSelectTab = useCallback(
     (tab: AppTab) => {
+      if (tab !== 'desktop') {
+        setLastMainTab(tab);
+      }
       setActiveTab(tab);
       if (tab === 'cours' && COURSE_MODULES.length > 0) {
         const current = getTerminalSessionSnapshot();
@@ -619,6 +628,13 @@ export default function HomePage() {
           output: 'Système de fichiers réinitialisé',
         },
       ],
+    }));
+  }, []);
+
+  const handleUpdateVfs = useCallback((nextVfs: VfsState) => {
+    updateTerminalSession((prev) => ({
+      ...prev,
+      vfs: nextVfs,
     }));
   }, []);
 
@@ -918,6 +934,14 @@ export default function HomePage() {
                   <BookOpen className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
                   <span>Lire les cours</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectTab('desktop')}
+                  className="col-span-2 inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-[#E95420]/30 bg-[#E95420]/10 px-3 py-2 text-xs font-semibold text-[#C74315] transition-colors hover:bg-[#E95420]/15 sm:col-span-1 sm:min-h-0 sm:gap-2 sm:px-4 dark:border-[#E95420]/40 dark:bg-[#E95420]/15 dark:text-[#FF8C66] dark:hover:bg-[#E95420]/25"
+                >
+                  <Monitor className="h-4 w-4 shrink-0" />
+                  <span>Bureau Ubuntu</span>
+                </button>
               </div>
             </div>
           </section>
@@ -1133,6 +1157,32 @@ export default function HomePage() {
                 />
               </LearningSpotlight>
             )}
+
+            {activeTab === 'desktop' && (
+              <LearningSpotlight
+                enabled={learningMode}
+                title="Bureau virtuel Ubuntu GNOME"
+                badgeLabel="Ubuntu OS"
+                description="Explorez un environnement Ubuntu GNOME complet : Dock, Fichiers, Corbeille, Éditeur de texte, Calculatrice, Navigateur et Terminal Linux synchronisés en temps réel avec votre système de fichiers virtuel."
+                tip="Créez un dossier dans Fichiers puis vérifiez avec ls dans le Terminal Ubuntu (ou inversement) !"
+                placement="bottom"
+                align="left"
+              >
+                <UbuntuDesktop
+                  vfs={vfs}
+                  entries={entries}
+                  onExecute={handleExecuteCommand}
+                  onUpdateVfs={handleUpdateVfs}
+                  onCancelAuth={handleCancelAuth}
+                  onClearTerminal={handleClearTerminal}
+                  onResetVfs={handleResetVfs}
+                  onCloseSession={handleCloseTerminal}
+                  onAskLia={handleAskLia}
+                  onNavigateTab={handleSelectTab}
+                  onExitDesktop={() => handleSelectTab(lastMainTab)}
+                />
+              </LearningSpotlight>
+            )}
           </motion.div>
         </AnimatePresence>
       </main>
@@ -1186,54 +1236,56 @@ export default function HomePage() {
       <OfflineIndicator />
 
       {/* Floating Lia Expert AI Launcher */}
-      <LearningSpotlight
-        enabled={learningMode}
-        title="Assistant IA Lia"
-        badgeLabel="Lia IA"
-        description="Posez n'importe quelle question sur Linux, faites expliquer une erreur du terminal ou sélectionnez du texte dans les cours pour obtenir une fiche rapide."
-        tip="Raccourci clavier global : Ctrl+K (ou Cmd+K sur Mac)."
-        placement="top"
-        align="right"
-        className="fixed bottom-20 right-3 z-40 md:bottom-5 md:right-5"
-      >
-        <button
-          type="button"
-          onClick={() => {
-            if (isCompetitionActive) {
-              setCompetitionCheatSignal((n) => n + 1);
-              return;
-            }
-            setAssistantOpen(true);
-          }}
-          title={
-            isCompetitionActive
-              ? 'Assistant IA bloqué pendant la compétition (Anti-triche)'
-              : 'Demander à Lia (Ctrl+K)'
-          }
-          className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold text-white shadow-lg transition-transform sm:gap-2 sm:px-4 sm:py-2.5 sm:text-sm ${
-            isCompetitionActive
-              ? 'cursor-not-allowed border-rose-700 bg-rose-900/95 opacity-90'
-              : 'border-slate-800 bg-slate-900 hover:-translate-y-0.5 hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700'
-          }`}
+      {activeTab !== 'desktop' && (
+        <LearningSpotlight
+          enabled={learningMode}
+          title="Assistant IA Lia"
+          badgeLabel="Lia IA"
+          description="Posez n'importe quelle question sur Linux, faites expliquer une erreur du terminal ou sélectionnez du texte dans les cours pour obtenir une fiche rapide."
+          tip="Raccourci clavier global : Ctrl+K (ou Cmd+K sur Mac)."
+          placement="top"
+          align="right"
+          className="fixed bottom-20 right-3 z-40 md:bottom-5 md:right-5"
         >
-          {isCompetitionActive ? (
-            <>
-              <Lock className="h-4 w-4 text-rose-300" />
-              <span className="sm:hidden">IA bloquée</span>
-              <span className="hidden sm:inline">IA bloquée (Compétition)</span>
-            </>
-          ) : (
-            <>
-              <Sparkles className="h-4 w-4 text-sky-400" />
-              <span className="sm:hidden">Lia</span>
-              <span className="hidden sm:inline">Demander à Lia</span>
-              <kbd className="hidden md:inline-flex rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-sky-300 dark:border-slate-600 dark:bg-slate-900">
-                Ctrl+K
-              </kbd>
-            </>
-          )}
-        </button>
-      </LearningSpotlight>
+          <button
+            type="button"
+            onClick={() => {
+              if (isCompetitionActive) {
+                setCompetitionCheatSignal((n) => n + 1);
+                return;
+              }
+              setAssistantOpen(true);
+            }}
+            title={
+              isCompetitionActive
+                ? 'Assistant IA bloqué pendant la compétition (Anti-triche)'
+                : 'Demander à Lia (Ctrl+K)'
+            }
+            className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold text-white shadow-lg transition-transform sm:gap-2 sm:px-4 sm:py-2.5 sm:text-sm ${
+              isCompetitionActive
+                ? 'cursor-not-allowed border-rose-700 bg-rose-900/95 opacity-90'
+                : 'border-slate-800 bg-slate-900 hover:-translate-y-0.5 hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-500 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700'
+            }`}
+          >
+            {isCompetitionActive ? (
+              <>
+                <Lock className="h-4 w-4 text-rose-300" />
+                <span className="sm:hidden">IA bloquée</span>
+                <span className="hidden sm:inline">IA bloquée (Compétition)</span>
+              </>
+            ) : (
+              <>
+                <Sparkles className="h-4 w-4 text-sky-400" />
+                <span className="sm:hidden">Lia</span>
+                <span className="hidden sm:inline">Demander à Lia</span>
+                <kbd className="hidden md:inline-flex rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-sky-300 dark:border-slate-600 dark:bg-slate-900">
+                  Ctrl+K
+                </kbd>
+              </>
+            )}
+          </button>
+        </LearningSpotlight>
+      )}
 
       <AssistantPanel
         isOpen={assistantOpen}

@@ -17,13 +17,14 @@ import {
   Settings,
   Menu,
   X,
+  Monitor,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import PWAInstallButton from '@/components/PWAInstallButton';
 import LearningSpotlight from '@/components/LearningSpotlight';
 import type { ThemeMode } from '@/lib/theme';
 
-export type AppTab = 'terminal' | 'cours' | 'exercices' | 'commandes' | 'simulateurs';
+export type AppTab = 'terminal' | 'cours' | 'exercices' | 'commandes' | 'simulateurs' | 'desktop';
 
 interface TopNavProps {
   activeTab: AppTab;
@@ -55,6 +56,7 @@ const NAV_ITEMS: Array<{
   { id: 'exercices', label: 'Exercices', mobileLabel: 'Exercices', primaryMobile: true, icon: CheckSquare },
   { id: 'commandes', label: 'Commandes', mobileLabel: 'Atlas', icon: Compass },
   { id: 'simulateurs', label: 'Simulateurs', mobileLabel: 'Simus', icon: Sliders },
+  { id: 'desktop', label: 'Bureau Ubuntu', mobileLabel: 'Ubuntu', icon: Monitor },
 ];
 
 const PRIMARY_MOBILE_ITEMS = NAV_ITEMS.filter((item) => item.primaryMobile);
@@ -477,7 +479,7 @@ export default function TopNav({
       {/* Mobile Fixed Bottom Thumb-Zone Navigation */}
       <nav
         aria-label="Navigation mobile"
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-slate-200 bg-white/95 backdrop-blur pb-safe md:hidden dark:border-slate-800 dark:bg-slate-900/95"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-slate-200 bg-white/95 backdrop-blur pb-safe md:hidden dark:border-slate-800 dark:bg-slate-900/95"
       >
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;

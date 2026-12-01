@@ -281,6 +281,114 @@ export function createInitialVfs(): VfsState {
   desktop.children!['tuto.txt'] = makeFile('tuto.txt', tutoLines + '\n', 'etudiant', 'etudiant', 0o644, next());
   etudiant.children!['Desktop'] = desktop;
 
+  const bureau = makeDir('Bureau', 'etudiant', 'etudiant', 0o755, next());
+  bureau.children!['Bienvenue-Ubuntu.txt'] = makeFile(
+    'Bienvenue-Ubuntu.txt',
+    'Bienvenue sur votre bureau virtuel Ubuntu GNOME intégré à LinuxLab !\n\nAstuce : Tous les fichiers créés ici dans ~/Bureau ou dans ~/Documents sont synchronisés en temps réel avec le Terminal Bash.\nEssayez : ls -la ~/Bureau\n',
+    'etudiant',
+    'etudiant',
+    0o644,
+    next()
+  );
+  bureau.children!['Commandes-utiles.txt'] = makeFile(
+    'Commandes-utiles.txt',
+    '# Aide-mémoire rapide\nls -la        # Lister les fichiers avec permissions\nmkdir dossier # Créer un répertoire\ntouch fichier # Créer un fichier vide\ncp src dst    # Copier un fichier\nmv src dst    # Renommer ou déplacer\nrm fichier    # Supprimer\nchmod 755 f   # Rendre exécutable\n',
+    'etudiant',
+    'etudiant',
+    0o644,
+    next()
+  );
+  etudiant.children!['Bureau'] = bureau;
+
+  const documents = makeDir('Documents', 'etudiant', 'etudiant', 0o755, next());
+  documents.children!['Cours-Linux.md'] = makeFile(
+    'Cours-Linux.md',
+    '# Architecture GNU/Linux & GNOME\n\n- Noyau Linux 6.8.0-generic\n- Shell interactif : GNU Bash\n- Environnement graphique : GNOME 46 (Ubuntu)\n- Arborescence standard FHS : /, /bin, /etc, /home, /usr, /var, /tmp\n',
+    'etudiant',
+    'etudiant',
+    0o644,
+    next()
+  );
+  documents.children!['Notes-Permissions.txt'] = makeFile(
+    'Notes-Permissions.txt',
+    'r (4) = lecture | w (2) = écriture | x (1) = exécution / traversée\nExemple : chmod 755 script.sh -> rwxr-xr-x\n',
+    'etudiant',
+    'etudiant',
+    0o644,
+    next()
+  );
+  etudiant.children!['Documents'] = documents;
+
+  const downloads = makeDir('Téléchargements', 'etudiant', 'etudiant', 0o755, next());
+  downloads.children!['exercice-script.sh'] = makeFile(
+    'exercice-script.sh',
+    '#!/bin/bash\necho "Bonjour depuis Ubuntu GNOME LinuxLab !"\nuname -a\n',
+    'etudiant',
+    'etudiant',
+    0o755,
+    next()
+  );
+  downloads.children!['page-locale.html'] = makeFile(
+    'page-locale.html',
+    '<h1>Atelier Web Local LinuxLab</h1>\n<p>Ce fichier HTML provient de <strong>~/Téléchargements/page-locale.html</strong> dans votre système de fichiers virtuel.</p>\n<p>Modifiez-le avec l’Éditeur de texte ou <code>echo</code> dans le Terminal !</p>\n',
+    'etudiant',
+    'etudiant',
+    0o644,
+    next()
+  );
+  etudiant.children!['Téléchargements'] = downloads;
+
+  const images = makeDir('Images', 'etudiant', 'etudiant', 0o755, next());
+  images.children!['architecture-linux.svg'] = makeFile(
+    'architecture-linux.svg',
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 180"><rect width="360" height="180" rx="12" fill="#300A24"/><rect x="24" y="24" width="312" height="36" rx="8" fill="#E95420"/><text x="180" y="47" fill="#fff" font-size="14" text-anchor="middle" font-family="sans-serif">Applications &amp; GNOME Shell</text><rect x="24" y="72" width="312" height="36" rx="8" fill="#5E2750"/><text x="180" y="95" fill="#fff" font-size="14" text-anchor="middle" font-family="sans-serif">Shell Bash &amp; Bibliothèques GNU</text><rect x="24" y="120" width="312" height="36" rx="8" fill="#77216F"/><text x="180" y="143" fill="#fff" font-size="14" text-anchor="middle" font-family="sans-serif">Noyau Linux (Processus · VFS · Pilotes)</text></svg>',
+    'etudiant',
+    'etudiant',
+    0o644,
+    next()
+  );
+  images.children!['schema-inodes.txt'] = makeFile(
+    'schema-inodes.txt',
+    '[Répertoire] --(nom + n° inode)--> [Inode] --(blocs de données)--> [Contenu]\n',
+    'etudiant',
+    'etudiant',
+    0o644,
+    next()
+  );
+  etudiant.children!['Images'] = images;
+
+  const musique = makeDir('Musique', 'etudiant', 'etudiant', 0o755, next());
+  musique.children!['playlist-focus.m3u'] = makeFile(
+    'playlist-focus.m3u',
+    '#EXTM3U\n#EXTINF:240,Terminal Lo-Fi - Session Bash\n#EXTINF:310,Kernel Ambient - Deep Focus\n',
+    'etudiant',
+    'etudiant',
+    0o644,
+    next()
+  );
+  etudiant.children!['Musique'] = musique;
+
+  const videos = makeDir('Vidéos', 'etudiant', 'etudiant', 0o755, next());
+  videos.children!['notes-capture.txt'] = makeFile(
+    'notes-capture.txt',
+    'Dossier Vidéos Ubuntu : stockez ici vos scripts et notes de démonstration.\n',
+    'etudiant',
+    'etudiant',
+    0o644,
+    next()
+  );
+  etudiant.children!['Vidéos'] = videos;
+
+  const localDir = makeDir('.local', 'etudiant', 'etudiant', 0o755, next());
+  const shareDir = makeDir('share', 'etudiant', 'etudiant', 0o755, next());
+  const trashDir = makeDir('Trash', 'etudiant', 'etudiant', 0o700, next());
+  trashDir.children!['files'] = makeDir('files', 'etudiant', 'etudiant', 0o700, next());
+  trashDir.children!['info'] = makeDir('info', 'etudiant', 'etudiant', 0o700, next());
+  trashDir.children!['manifest.json'] = makeFile('manifest.json', '[]', 'etudiant', 'etudiant', 0o600, next());
+  shareDir.children!['Trash'] = trashDir;
+  localDir.children!['share'] = shareDir;
+  etudiant.children!['.local'] = localDir;
+
   etudiant.children!['carnet-adresse'] = makeFile(
     'carnet-adresse',
     [
@@ -3428,4 +3536,69 @@ export function getAutocompleteSuggestions(input: string, state: VfsState): stri
   return Object.keys(dirNode.children)
     .filter((name) => name.startsWith(prefix))
     .map((name) => (slashIdx >= 0 ? `${dirPath === '/' ? '' : dirPath}/${name}` : name));
+}
+
+export function ensureUbuntuUserFolders(state: VfsState): VfsState {
+  const etudiant = getNodeAtPath(state, '/home/etudiant', false);
+  if (!etudiant || etudiant.type !== 'dir' || !etudiant.children) return state;
+
+  const neededFolders = ['Bureau', 'Documents', 'Téléchargements', 'Images', 'Musique', 'Vidéos'];
+  let changed = false;
+  let nextInode = state.nextInode || 1200;
+
+  for (const folder of neededFolders) {
+    if (!etudiant.children[folder]) {
+      changed = true;
+    }
+  }
+  const hasTrash = Boolean(
+    etudiant.children['.local']?.children?.['share']?.children?.['Trash']?.children?.['files']
+  );
+  if (!hasTrash) changed = true;
+
+  if (!changed) return state;
+
+  const nextState = cloneVfs(state);
+  const homeNode = getNodeAtPath(nextState, '/home/etudiant', false);
+  if (!homeNode || homeNode.type !== 'dir' || !homeNode.children) return state;
+
+  const freshDefaults = createInitialVfs();
+  const freshHome = getNodeAtPath(freshDefaults, '/home/etudiant', false);
+
+  for (const folder of neededFolders) {
+    if (!homeNode.children[folder]) {
+      const template = freshHome?.children?.[folder];
+      homeNode.children[folder] = template
+        ? cloneNode(template)
+        : makeDir(folder, 'etudiant', 'etudiant', 0o755, ++nextInode);
+    }
+  }
+
+  if (!homeNode.children['.local']) {
+    homeNode.children['.local'] = makeDir('.local', 'etudiant', 'etudiant', 0o755, ++nextInode);
+  }
+  const localNode = homeNode.children['.local'];
+  if (!localNode.children) localNode.children = {};
+  if (!localNode.children['share']) {
+    localNode.children['share'] = makeDir('share', 'etudiant', 'etudiant', 0o755, ++nextInode);
+  }
+  const shareNode = localNode.children['share'];
+  if (!shareNode.children) shareNode.children = {};
+  if (!shareNode.children['Trash']) {
+    shareNode.children['Trash'] = makeDir('Trash', 'etudiant', 'etudiant', 0o700, ++nextInode);
+  }
+  const trashNode = shareNode.children['Trash'];
+  if (!trashNode.children) trashNode.children = {};
+  if (!trashNode.children['files']) {
+    trashNode.children['files'] = makeDir('files', 'etudiant', 'etudiant', 0o700, ++nextInode);
+  }
+  if (!trashNode.children['info']) {
+    trashNode.children['info'] = makeDir('info', 'etudiant', 'etudiant', 0o700, ++nextInode);
+  }
+  if (!trashNode.children['manifest.json']) {
+    trashNode.children['manifest.json'] = makeFile('manifest.json', '[]', 'etudiant', 'etudiant', 0o600, ++nextInode);
+  }
+
+  nextState.nextInode = Math.max(nextState.nextInode, nextInode + 5);
+  return nextState;
 }

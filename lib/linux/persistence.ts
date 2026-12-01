@@ -1,7 +1,11 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
-import { createInitialVfs, VfsState } from '@/lib/linux/vfs';
+import {
+  createInitialVfs,
+  ensureUbuntuUserFolders,
+  VfsState,
+} from '@/lib/linux/vfs';
 import type { TerminalEntry } from '@/components/LinuxTerminal';
 
 const SESSION_STORAGE_KEY = 'linuxlab-vfs-session-v1';
@@ -22,7 +26,7 @@ const DEFAULT_WELCOME_ENTRY: TerminalEntry = {
   prompt: '[etudiant@linuxlab ~]$',
   command: 'uname -s && ls',
   output:
-    'Linux\nDesktop/  Dossier1/  Dossier2/  Dossier3/  app.php  carnet-adresse  globbing/  notes.php  test.txt',
+    'Linux\nBureau/  Desktop/  Documents/  Dossier1/  Dossier2/  Dossier3/  Images/  Musique/  Téléchargements/  Vidéos/  app.php  carnet-adresse  globbing/  notes.php  test.txt',
 };
 
 function createDefaultSession(): PersistedTerminalSession {
@@ -68,7 +72,7 @@ function sanitizeLoadedSession(raw: unknown): PersistedTerminalSession {
   if (!isValidVfs(parsed.vfs)) return fallback;
 
   const baseInitial = createInitialVfs();
-  const restoredVfs: VfsState = {
+  const restoredVfs: VfsState = ensureUbuntuUserFolders({
     ...baseInitial,
     ...parsed.vfs,
     // Never resume inside an interrupted interactive password prompt after reload
@@ -101,7 +105,7 @@ function sanitizeLoadedSession(raw: unknown): PersistedTerminalSession {
           )
           .slice(0, 15)
       : [],
-  };
+  });
 
   const restoredEntries: TerminalEntry[] = Array.isArray(parsed.entries)
     ? parsed.entries

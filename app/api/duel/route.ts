@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import type { CompetitionTheme, TerminalCompetitionTask } from '@/lib/data/duelChallenges';
+import {
+  deriveDefaultExpectedCommand,
+  type CompetitionTheme,
+  type TerminalCompetitionTask,
+} from '@/lib/data/duelChallenges';
 
 export type DuelFormat = 'quiz' | 'typing' | 'terminal';
 
@@ -101,21 +105,30 @@ function sanitizeCustomTasks(val: unknown): TerminalCompetitionTask[] | undefine
     const raw = item as Partial<TerminalCompetitionTask>;
     if (typeof raw.question !== 'string' || !raw.question.trim()) continue;
     if (typeof raw.targetPath !== 'string' || !raw.targetPath.trim()) continue;
+    const checkType = raw.checkType || 'file_exists';
+    const targetPath = raw.targetPath.trim().slice(0, 120);
+    const expectedText =
+      typeof raw.expectedText === 'string' ? raw.expectedText.slice(0, 120) : undefined;
+    const expectedCommand =
+      typeof raw.expectedCommand === 'string' && raw.expectedCommand.trim()
+        ? raw.expectedCommand.trim().slice(0, 160)
+        : deriveDefaultExpectedCommand({ checkType, targetPath, expectedText });
+
     cleaned.push({
       id: typeof raw.id === 'string' ? raw.id.slice(0, 48) : `custom-${cleaned.length + 1}`,
       category: typeof raw.category === 'string' ? raw.category.slice(0, 40) : 'Question personnalisée',
       question: raw.question.trim().slice(0, 260),
       hint: typeof raw.hint === 'string' ? raw.hint.trim().slice(0, 260) : '',
+      expectedCommand,
       expectedLsExample:
         typeof raw.expectedLsExample === 'string' ? raw.expectedLsExample.slice(0, 200) : '',
       inspectCommand:
         typeof raw.inspectCommand === 'string' ? raw.inspectCommand.slice(0, 80) : 'ls -la ~',
       verifyDescription:
         typeof raw.verifyDescription === 'string' ? raw.verifyDescription.slice(0, 200) : '',
-      checkType: raw.checkType || 'file_exists',
-      targetPath: raw.targetPath.trim().slice(0, 120),
-      expectedText:
-        typeof raw.expectedText === 'string' ? raw.expectedText.slice(0, 120) : undefined,
+      checkType,
+      targetPath,
+      expectedText,
       expectedMode: typeof raw.expectedMode === 'number' ? raw.expectedMode : undefined,
       isCustom: true,
     });

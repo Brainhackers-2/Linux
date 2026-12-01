@@ -571,6 +571,7 @@ export interface TerminalCompetitionTask {
   category: string;
   question: string;
   hint: string;
+  expectedCommand: string;
   expectedLsExample: string;
   inspectCommand: string;
   verifyDescription: string;
@@ -587,6 +588,7 @@ export const TERMINAL_CHALLENGE_POOL: TerminalCompetitionTask[] = [
     category: 'Création de dossier',
     question: 'Créez un dossier nommé « projet_linux » dans votre répertoire personnel (~).',
     hint: 'Utilisez la commande mkdir suivie du nom du dossier : mkdir projet_linux',
+    expectedCommand: 'mkdir projet_linux',
     expectedLsExample: 'drwxr-xr-x  2 etudiant etudiant 4096 Nov 28 09:45 projet_linux',
     inspectCommand: 'ls -la ~',
     verifyDescription: 'Vérifie que le répertoire ~/projet_linux existe bien.',
@@ -598,6 +600,7 @@ export const TERMINAL_CHALLENGE_POOL: TerminalCompetitionTask[] = [
     category: 'Création de fichier',
     question: 'Créez un fichier vide nommé « rapport.txt » dans votre dossier courant (~).',
     hint: 'La commande touch permet de créer un fichier vide : touch rapport.txt',
+    expectedCommand: 'touch rapport.txt',
     expectedLsExample: '-rw-r--r--  1 etudiant etudiant    0 Nov 28 09:45 rapport.txt',
     inspectCommand: 'ls -la ~',
     verifyDescription: 'Vérifie que le fichier ~/rapport.txt a été créé.',
@@ -609,6 +612,7 @@ export const TERMINAL_CHALLENGE_POOL: TerminalCompetitionTask[] = [
     category: 'Arborescence',
     question: 'Créez en une commande l’arborescence imbriquée « workspace/src/scripts » dans ~.',
     hint: 'L’option -p de mkdir crée automatiquement les dossiers parents : mkdir -p workspace/src/scripts',
+    expectedCommand: 'mkdir -p workspace/src/scripts',
     expectedLsExample: 'drwxr-xr-x  2 etudiant etudiant 4096 Nov 28 09:45 scripts',
     inspectCommand: 'ls -la ~/workspace/src',
     verifyDescription: 'Vérifie l’existence du dossier ~/workspace/src/scripts.',
@@ -620,6 +624,7 @@ export const TERMINAL_CHALLENGE_POOL: TerminalCompetitionTask[] = [
     category: 'Contenu & Redirection',
     question: 'Créez un fichier « salut.txt » contenant le mot « Linux » dans votre dossier personnel (~).',
     hint: 'Redirigez la sortie de echo avec > : echo "Linux" > salut.txt',
+    expectedCommand: 'echo "Linux" > salut.txt',
     expectedLsExample: '-rw-r--r--  1 etudiant etudiant    6 Nov 28 09:45 salut.txt',
     inspectCommand: 'ls -la ~',
     verifyDescription: 'Vérifie que ~/salut.txt existe et contient « Linux ».',
@@ -631,7 +636,8 @@ export const TERMINAL_CHALLENGE_POOL: TerminalCompetitionTask[] = [
     id: 'term-chmod-755',
     category: 'Permissions',
     question: 'Attribuez les permissions octales 755 (rwxr-xr-x) au fichier « ~/test.txt ».',
-    hint: 'Tapez chmod 755 test.txt (ou ~/test.txt) pour modifier ses droits.',
+    hint: 'Tapez chmod 755 test.txt pour modifier ses droits.',
+    expectedCommand: 'chmod 755 test.txt',
     expectedLsExample: '-rwxr-xr-x  1 etudiant etudiant  104 Nov 28 09:45 test.txt',
     inspectCommand: 'ls -la ~',
     verifyDescription: 'Vérifie que ~/test.txt possède exactement le mode 755.',
@@ -644,6 +650,7 @@ export const TERMINAL_CHALLENGE_POOL: TerminalCompetitionTask[] = [
     category: 'Liens symboliques',
     question: 'Créez un lien symbolique « lien_tuto » dans ~ pointant vers « ~/Desktop/tuto.txt ».',
     hint: 'Utilisez ln -s <cible> <nom_du_lien> : ln -s ~/Desktop/tuto.txt lien_tuto',
+    expectedCommand: 'ln -s ~/Desktop/tuto.txt lien_tuto',
     expectedLsExample: 'lrwxrwxrwx  1 etudiant etudiant   18 Nov 28 09:45 lien_tuto -> /home/etudiant/Desktop/tuto.txt',
     inspectCommand: 'ls -la ~',
     verifyDescription: 'Vérifie que le lien symbolique ~/lien_tuto existe.',
@@ -655,6 +662,7 @@ export const TERMINAL_CHALLENGE_POOL: TerminalCompetitionTask[] = [
     category: 'Copie de fichier',
     question: 'Copiez le fichier « ~/carnet-adresse » vers « ~/contacts.bak ».',
     hint: 'La commande cp copie un fichier source vers une destination : cp carnet-adresse contacts.bak',
+    expectedCommand: 'cp carnet-adresse contacts.bak',
     expectedLsExample: '-rw-r--r--  1 etudiant etudiant  398 Nov 28 09:45 contacts.bak',
     inspectCommand: 'ls -la ~',
     verifyDescription: 'Vérifie que la copie ~/contacts.bak est bien présente.',
@@ -666,6 +674,7 @@ export const TERMINAL_CHALLENGE_POOL: TerminalCompetitionTask[] = [
     category: 'Fichiers cachés',
     question: 'Créez un fichier caché nommé « .env_comp » dans votre répertoire personnel (~).',
     hint: 'Sous Linux, un fichier caché commence par un point : touch .env_comp',
+    expectedCommand: 'touch .env_comp',
     expectedLsExample: '-rw-r--r--  1 etudiant etudiant    0 Nov 28 09:45 .env_comp',
     inspectCommand: 'ls -la ~',
     verifyDescription: 'Vérifie que le fichier caché ~/.env_comp apparaît avec ls -la.',
@@ -673,6 +682,117 @@ export const TERMINAL_CHALLENGE_POOL: TerminalCompetitionTask[] = [
     targetPath: '.env_comp',
   },
 ];
+
+export function deriveDefaultExpectedCommand(params: {
+  checkType: TerminalCompetitionCheckType;
+  targetPath: string;
+  expectedText?: string;
+}): string {
+  const cleanTarget = params.targetPath.trim().replace(/^~\//, '') || 'mission.txt';
+  switch (params.checkType) {
+    case 'dir_exists':
+      return cleanTarget.includes('/') ? `mkdir -p ${cleanTarget}` : `mkdir ${cleanTarget}`;
+    case 'file_exists':
+      return `touch ${cleanTarget}`;
+    case 'file_contains':
+      return `echo "${(params.expectedText || 'Linux').trim()}" > ${cleanTarget}`;
+    case 'perm_mode':
+      return `chmod 755 ${cleanTarget}`;
+    case 'symlink_exists':
+      return `ln -s ~/Desktop/tuto.txt ${cleanTarget}`;
+    case 'cmd_executed':
+      return (params.expectedText || cleanTarget).trim();
+    default:
+      return `touch ${cleanTarget}`;
+  }
+}
+
+export function isExactTerminalSolution(
+  input: string,
+  task: TerminalCompetitionTask
+): boolean {
+  const expected = (
+    task.expectedCommand ||
+    deriveDefaultExpectedCommand({
+      checkType: task.checkType,
+      targetPath: task.targetPath,
+      expectedText: task.expectedText,
+    })
+  ).trim();
+  if (!expected) return false;
+  return input.trim() === expected;
+}
+
+export interface TerminalStrictValidationState {
+  status: 'empty' | 'prefix' | 'exact' | 'mismatch';
+  matchedPrefixLength: number;
+  typedLength: number;
+  expectedLength: number;
+  mismatchIndex: number | null;
+}
+
+export function getTerminalStrictValidationState(
+  input: string,
+  task: TerminalCompetitionTask
+): TerminalStrictValidationState {
+  const expected = (
+    task.expectedCommand ||
+    deriveDefaultExpectedCommand({
+      checkType: task.checkType,
+      targetPath: task.targetPath,
+      expectedText: task.expectedText,
+    })
+  ).trim();
+  const trimmedStart = input.trimStart();
+  const trimmed = input.trim();
+
+  if (trimmedStart.length === 0) {
+    return {
+      status: 'empty',
+      matchedPrefixLength: 0,
+      typedLength: 0,
+      expectedLength: expected.length,
+      mismatchIndex: null,
+    };
+  }
+
+  if (trimmed === expected) {
+    return {
+      status: 'exact',
+      matchedPrefixLength: expected.length,
+      typedLength: expected.length,
+      expectedLength: expected.length,
+      mismatchIndex: null,
+    };
+  }
+
+  let matchedPrefixLength = 0;
+  while (
+    matchedPrefixLength < trimmedStart.length &&
+    matchedPrefixLength < expected.length &&
+    trimmedStart[matchedPrefixLength] === expected[matchedPrefixLength]
+  ) {
+    matchedPrefixLength += 1;
+  }
+
+  if (expected.startsWith(trimmedStart)) {
+    return {
+      status: 'prefix',
+      matchedPrefixLength,
+      typedLength: trimmedStart.length,
+      expectedLength: expected.length,
+      mismatchIndex: null,
+    };
+  }
+
+  return {
+    status: 'mismatch',
+    matchedPrefixLength,
+    typedLength: trimmedStart.length,
+    expectedLength: expected.length,
+    mismatchIndex: matchedPrefixLength,
+  };
+}
 
 export function pickTerminalChallenges(
   seed: number,
@@ -711,9 +831,9 @@ export function validateTerminalTask(
   executedCommands: string[]
 ): boolean {
   if (task.checkType === 'cmd_executed') {
-    const target = normalizeDuelInput(task.expectedText || task.targetPath).toLowerCase();
+    const target = (task.expectedCommand || task.expectedText || task.targetPath).trim();
     if (!target) return false;
-    return executedCommands.some((cmd) => normalizeDuelInput(cmd).toLowerCase().includes(target));
+    return executedCommands.some((cmd) => cmd.trim() === target);
   }
 
   const followSymlink = task.checkType !== 'symlink_exists';
@@ -757,6 +877,7 @@ export function validateTerminalTask(
 export function buildCustomTerminalTask(params: {
   question: string;
   hint: string;
+  expectedCommand?: string;
   checkType: TerminalCompetitionCheckType;
   targetPath: string;
   expectedText?: string;
@@ -766,6 +887,13 @@ export function buildCustomTerminalTask(params: {
   const parentDir = cleanTarget.includes('/')
     ? `~/${cleanTarget.split('/').slice(0, -1).join('/')}`
     : '~';
+  const expectedCommand =
+    params.expectedCommand?.trim() ||
+    deriveDefaultExpectedCommand({
+      checkType: params.checkType,
+      targetPath: cleanTarget,
+      expectedText: params.expectedText,
+    });
 
   let expectedLsExample = `-rw-r--r--  1 etudiant etudiant    0 Nov 28 09:45 ${baseName}`;
   let verifyDescription = `Vérifie la présence de ${cleanTarget}.`;
@@ -783,15 +911,16 @@ export function buildCustomTerminalTask(params: {
     expectedLsExample = `-rw-r--r--  1 etudiant etudiant   12 Nov 28 09:45 ${baseName}`;
     verifyDescription = `Vérifie que ${cleanTarget} contient « ${params.expectedText || ''} ».`;
   } else if (params.checkType === 'cmd_executed') {
-    expectedLsExample = `Commande exécutée : ${params.expectedText || cleanTarget}`;
-    verifyDescription = `Vérifie l’exécution de la commande attendue.`;
+    expectedLsExample = `Commande exécutée : ${expectedCommand}`;
+    verifyDescription = `Vérifie l’exécution exacte de : ${expectedCommand}.`;
   }
 
   return {
     id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     category: 'Question personnalisée',
     question: params.question.trim(),
-    hint: params.hint.trim() || `Cible attendue : ${cleanTarget}`,
+    hint: params.hint.trim() || `Solution exacte : ${expectedCommand}`,
+    expectedCommand,
     expectedLsExample,
     inspectCommand: `ls -la ${parentDir}`,
     verifyDescription,
