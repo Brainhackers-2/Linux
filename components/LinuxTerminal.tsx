@@ -21,6 +21,9 @@ import {
   Volume2,
   VolumeX,
   Power,
+  Clock,
+  Download,
+  Check,
 } from 'lucide-react';
 import {
   VfsState,
@@ -79,6 +82,17 @@ function getPromptLabel(vfs: VfsState): string {
   return `[${vfs.currentUser}@linuxlab ${shortDir}]${symbol}`;
 }
 
+function formatSessionDuration(totalSeconds: number): string {
+  const hrs = Math.floor(totalSeconds / 3600);
+  const mins = Math.floor((totalSeconds % 3600) / 60);
+  const secs = totalSeconds % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (hrs > 0) {
+    return `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+  }
+  return `${pad(mins)}:${pad(secs)}`;
+}
+
 export default function LinuxTerminal({
   vfs,
   entries,
@@ -106,11 +120,14 @@ export default function LinuxTerminal({
   const [soundEnabled, toggleSound] = useSoundEnabled();
   const [vimMode] = useVimMode();
   const [vimSubmode, setVimSubmode] = useState<'insert' | 'normal'>('insert');
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [historyExported, setHistoryExported] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const draftInputRef = useRef<string>('');
   const vimPendingOpRef = useRef<'d' | 'c' | null>(null);
+  const exportResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isAuthPending = Boolean(vfs.pendingAuth);
   const effectiveVimSubmode: 'insert' | 'normal' =
     vimMode && !isAuthPending ? vimSubmode : 'insert';
@@ -156,6 +173,93 @@ export default function LinuxTerminal({
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
   }, [entries, vfs.pendingAuth]);
+
+  useEffect(() => {
+    const intervalId = setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => {
+      clearInterval(intervalId);
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (exportResetTimerRef.current) {
+        clearTimeout(exportResetTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleExportHistory = () => {
+    const now = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const dateStamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(
+      now.getDate()
+    )}_${pad(now.getHours())}-${pad(now.getMinutes())}`;
+    const readableDate = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(
+      now.getDate()
+    )} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+
+    const lines: string[] = [
+      '# LinuxLab — Historique complet de la session courante',
+      `# Utilisateur : ${vfs.currentUser}`,
+      `# Répertoire courant : ${vfs.cwd}`,
+      `# Durée de la session : ${formatSessionDuration(elapsedSeconds)}`,
+      `# Date d'export : ${readableDate}`,
+      `# Commandes enregistrées : ${vfs.history.length}`,
+      '',
+      '=== COMMANDES EXÉCUTÉES ===',
+    ];
+
+    if (vfs.history.length > 0) {
+      vfs.history.forEach((cmd, idx) => {
+        lines.push(`${idx + 1}. ${cmd}`);
+      });
+    } else {
+      lines.push('(Aucune commande exécutée pour le moment)');
+    }
+
+    const transcriptEntries = entries.filter(
+      (entry) => entry.command !== '••••••••' && !entry.prompt.includes('Mot de passe')
+    );
+
+    if (transcriptEntries.length > 0) {
+      lines.push('', '=== TRANSCRIPTION DE LA SESSION ===');
+      transcriptEntries.forEach((entry) => {
+        lines.push(`${entry.prompt} ${entry.command}`);
+        if (entry.output) {
+          lines.push(entry.output);
+        }
+        if (entry.error) {
+          lines.push(`[ERREUR] ${entry.error}`);
+        }
+        lines.push('');
+      });
+    }
+
+    const blob = new Blob([lines.join('\n')], {
+      type: 'text/plain;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `linuxlab-historique-${dateStamp}.txt`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+    setHistoryExported(true);
+    if (exportResetTimerRef.current) {
+      clearTimeout(exportResetTimerRef.current);
+    }
+    exportResetTimerRef.current = setTimeout(() => {
+      setHistoryExported(false);
+      exportResetTimerRef.current = null;
+    }, 2200);
+    inputRef.current?.focus();
+  };
 
   const placeCaretAtEnd = (value: string) => {
     requestAnimationFrame(() => {
@@ -591,6 +695,14 @@ export default function LinuxTerminal({
           <span className="font-mono text-xs text-slate-600 truncate max-w-[120px] sm:max-w-xs dark:text-slate-300">
             {vfs.cwd}
           </span>
+          <span
+            className="inline-flex shrink-0 items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 font-mono text-[11px] font-medium text-slate-600 tabular-nums dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+            title="Durée écoulée depuis l'ouverture du terminal"
+            aria-label={`Temps de session : ${formatSessionDuration(elapsedSeconds)}`}
+          >
+            <Clock className="h-3 w-3 shrink-0 text-sky-600 dark:text-sky-400" />
+            <span>{formatSessionDuration(elapsedSeconds)}</span>
+          </span>
           {vimMode && (
             <button
               type="button"
@@ -683,6 +795,26 @@ export default function LinuxTerminal({
           >
             <FolderTree className="h-3.5 w-3.5 shrink-0" />
             <span className="hidden sm:inline">Arborescence</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExportHistory}
+            className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors sm:min-h-0 ${
+              historyExported
+                ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+            }`}
+            title="Télécharger l'historique complet de la session courante (.txt)"
+            aria-label="Exporter mon historique"
+          >
+            {historyExported ? (
+              <Check className="h-3.5 w-3.5 shrink-0" />
+            ) : (
+              <Download className="h-3.5 w-3.5 shrink-0" />
+            )}
+            <span className="whitespace-nowrap">
+              {historyExported ? 'Exporté (.txt)' : 'Exporter mon historique'}
+            </span>
           </button>
           <button
             type="button"

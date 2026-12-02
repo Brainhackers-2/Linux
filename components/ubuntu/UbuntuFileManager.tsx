@@ -35,7 +35,7 @@ import {
   FileCode,
   Link2,
 } from 'lucide-react';
-import { VfsState, formatMode, formatOctal } from '@/lib/linux/vfs';
+import { VfsState, formatMode, formatOctal, getNodeAtPath } from '@/lib/linux/vfs';
 import {
   listDirectory,
   listTrashItems,
@@ -89,6 +89,8 @@ export default function UbuntuFileManager({
   const [history, setHistory] = useState<string[]>([startPath]);
   const [historyIndex, setHistoryIndex] = useState<number>(0);
   const currentPath = history[historyIndex] || startPath;
+  const [followTerminal, setFollowTerminal] = useState<boolean>(true);
+  const [prevTerminalCwd, setPrevTerminalCwd] = useState<string>(vfs.cwd);
 
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [showHidden, setShowHidden] = useState<boolean>(defaultShowHidden);
@@ -113,7 +115,20 @@ export default function UbuntuFileManager({
     item: DirectoryEntryItem | null;
   } | null>(null);
 
+  if (vfs.cwd !== prevTerminalCwd) {
+    setPrevTerminalCwd(vfs.cwd);
+    if (followTerminal && vfs.cwd && vfs.cwd !== currentPath) {
+      const nextHist = history.slice(0, historyIndex + 1);
+      nextHist.push(vfs.cwd);
+      setHistory(nextHist);
+      setHistoryIndex(nextHist.length - 1);
+      setSelectedPath(null);
+      setContextMenu(null);
+    }
+  }
+
   const isTrashView = currentPath === VIRTUAL_TRASH_PATH;
+  const currentDirExists = isTrashView || Boolean(getNodeAtPath(vfs, currentPath, true));
 
   const navigateTo = (targetPath: string) => {
     setContextMenu(null);
@@ -494,6 +509,25 @@ export default function UbuntuFileManager({
               )}
               <button
                 type="button"
+                onClick={() => setFollowTerminal((f) => !f)}
+                title={
+                  followTerminal
+                    ? 'Suivi automatique du Terminal (cd) activé'
+                    : 'Activer le suivi automatique du Terminal (cd)'
+                }
+                className={`inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium ${
+                  followTerminal
+                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-500'
+                    : gnomeDark
+                      ? 'border-[#454545] bg-[#333] text-slate-300 hover:bg-[#3e3e3e]'
+                      : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <Link2 className="h-3 w-3" />
+                <span className="hidden lg:inline">Suivi Terminal</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => onOpenPathInTerminal(currentPath)}
                 title="Ouvrir ce dossier dans le Terminal"
                 className={`inline-flex h-7 w-7 items-center justify-center rounded-md border ${
@@ -786,6 +820,24 @@ export default function UbuntuFileManager({
                   ))}
                 </div>
               )}
+            </div>
+          ) : !currentDirExists ? (
+            <div className="py-12 text-center space-y-3">
+              <Folder className="mx-auto h-9 w-9 text-amber-400/80" />
+              <div className="space-y-1">
+                <p className="font-semibold">Ce dossier n’existe plus dans le VFS</p>
+                <p className="text-[11px] opacity-70">
+                  Il a peut-être été supprimé ou déplacé depuis le Terminal ({currentPath}).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigateTo(vfs.cwd || homeDir)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#E95420] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#d84817]"
+              >
+                <TerminalIcon className="h-3.5 w-3.5" />
+                <span>Revenir à {vfs.cwd || homeDir}</span>
+              </button>
             </div>
           ) : entries.length === 0 ? (
             <div className="py-12 text-center opacity-60 space-y-2">

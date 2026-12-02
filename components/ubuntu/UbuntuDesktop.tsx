@@ -37,6 +37,8 @@ import {
   ArrowLeft,
   Calendar,
   Bell,
+  Columns2,
+  Activity,
 } from 'lucide-react';
 import ubuntuGnomeWallpaper from '@/src/assets/images/ubuntu_gnome_wallpaper_1796138646264.jpg';
 import ubuntuMidnightWallpaper from '@/src/assets/images/ubuntu_midnight_wallpaper_1796138646411.jpg';
@@ -205,18 +207,31 @@ export default function UbuntuDesktop({
     {
       id: 'win-files-init',
       appId: 'files',
-      title: 'Fichiers — Dossier personnel',
-      x: 56,
-      y: 26,
-      width: 680,
+      title: 'Fichiers — Dossier courant',
+      x: 18,
+      y: 22,
+      width: 510,
       height: 440,
       minimized: false,
       maximized: false,
-      zIndex: 10,
-      initialPath: homeDir,
+      zIndex: 11,
+      initialPath: vfs.cwd || homeDir,
+    },
+    {
+      id: 'win-terminal-init',
+      appId: 'terminal',
+      title: 'Terminal',
+      x: 542,
+      y: 22,
+      width: 540,
+      height: 440,
+      minimized: false,
+      maximized: false,
+      zIndex: 12,
     },
   ]);
-  const [focusedWindowId, setFocusedWindowId] = useState<string | null>('win-files-init');
+  const [focusedWindowId, setFocusedWindowId] = useState<string | null>('win-terminal-init');
+  const [showDesktopHud, setShowDesktopHud] = useState<boolean>(true);
   const [clipboard, setClipboard] = useState<ClipboardItemState | null>(null);
   const [selectedDesktopPath, setSelectedDesktopPath] = useState<string | null>(null);
   const [desktopContextMenu, setDesktopContextMenu] = useState<{
@@ -275,6 +290,16 @@ export default function UbuntuDesktop({
 
   const bureauItems = useMemo(
     () => listDirectory(vfs, `${homeDir}/Bureau`, prefs.showHiddenFiles),
+    [vfs, homeDir, prefs.showHiddenFiles]
+  );
+
+  const desktopTpItems = useMemo(
+    () => listDirectory(vfs, `${homeDir}/Desktop`, prefs.showHiddenFiles),
+    [vfs, homeDir, prefs.showHiddenFiles]
+  );
+
+  const cwdItems = useMemo(
+    () => listDirectory(vfs, vfs.cwd || homeDir, prefs.showHiddenFiles),
     [vfs, homeDir, prefs.showHiddenFiles]
   );
 
@@ -452,13 +477,83 @@ export default function UbuntuDesktop({
 
   const handleOpenPathInTerminal = (dirPath: string) => {
     openAppWindow('terminal');
-    setTerminalPrefill(`cd "${dirPath}" && ls -la`);
+    onExecute(`cd "${dirPath}" && ls -la`);
     setTerminalFocusCounter((c) => c + 1);
   };
 
   const handleRunInTerminal = (cmd: string) => {
     openAppWindow('terminal');
-    setTerminalPrefill(cmd);
+    onExecute(cmd);
+    setTerminalFocusCounter((c) => c + 1);
+  };
+
+  const tileTerminalAndFiles = () => {
+    const stageW = desktopStageRef.current?.clientWidth ?? 1100;
+    const stageH = desktopStageRef.current?.clientHeight ?? 620;
+    const isNarrow = stageW < 740;
+    const halfW = Math.max(320, Math.floor((stageW - 28) / 2));
+    const halfH = Math.max(240, Math.floor((stageH - 28) / 2));
+
+    nextZRef.current += 2;
+    const zFiles = nextZRef.current - 1;
+    const zTerm = nextZRef.current;
+
+    setWindows((prev) => {
+      const others = prev.filter((w) => w.appId !== 'files' && w.appId !== 'terminal');
+      const existingFiles = prev.find((w) => w.appId === 'files');
+      const existingTerm = prev.find((w) => w.appId === 'terminal');
+
+      const filesWin: UbuntuWindowState = existingFiles
+        ? {
+            ...existingFiles,
+            x: 10,
+            y: 10,
+            width: isNarrow ? stageW - 20 : halfW,
+            height: isNarrow ? halfH : stageH - 20,
+            minimized: false,
+            maximized: false,
+            zIndex: zFiles,
+          }
+        : {
+            id: `win-files-${++nextWinSeqRef.current}`,
+            appId: 'files',
+            title: 'Fichiers — Dossier courant',
+            x: 10,
+            y: 10,
+            width: isNarrow ? stageW - 20 : halfW,
+            height: isNarrow ? halfH : stageH - 20,
+            minimized: false,
+            maximized: false,
+            zIndex: zFiles,
+            initialPath: vfs.cwd || homeDir,
+          };
+
+      const termWin: UbuntuWindowState = existingTerm
+        ? {
+            ...existingTerm,
+            x: isNarrow ? 10 : halfW + 18,
+            y: isNarrow ? halfH + 18 : 10,
+            width: isNarrow ? stageW - 20 : stageW - halfW - 28,
+            height: isNarrow ? stageH - halfH - 28 : stageH - 20,
+            minimized: false,
+            maximized: false,
+            zIndex: zTerm,
+          }
+        : {
+            id: `win-terminal-${++nextWinSeqRef.current}`,
+            appId: 'terminal',
+            title: 'Terminal',
+            x: isNarrow ? 10 : halfW + 18,
+            y: isNarrow ? halfH + 18 : 10,
+            width: isNarrow ? stageW - 20 : stageW - halfW - 28,
+            height: isNarrow ? stageH - halfH - 28 : stageH - 20,
+            minimized: false,
+            maximized: false,
+            zIndex: zTerm,
+          };
+
+      return [...others, filesWin, termWin];
+    });
     setTerminalFocusCounter((c) => c + 1);
   };
 
@@ -581,8 +676,18 @@ export default function UbuntuDesktop({
           {formattedTopDateTime}
         </button>
 
-        {/* Right: GNOME System Indicators + Fullscreen + Return */}
+        {/* Right: GNOME System Indicators + Mosaïque + Fullscreen + Return */}
         <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={tileTerminalAndFiles}
+            title="Afficher Fichiers et Terminal côte à côte"
+            className="inline-flex h-6 items-center gap-1 rounded-full px-2 text-[11px] text-slate-200 hover:bg-white/10"
+          >
+            <Columns2 className="h-3 w-3 text-[#ff8a62]" />
+            <span className="hidden lg:inline">Mosaïque</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setIsFullscreenOs((f) => !f)}
@@ -967,6 +1072,30 @@ export default function UbuntuDesktop({
                 </span>
               </button>
 
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSelectedDesktopPath('__desktop_tp__');
+                }}
+                onDoubleClick={() => openAppWindow('files', { initialPath: `${homeDir}/Desktop`, forceNew: true })}
+                className={`flex w-20 flex-col items-center gap-1 rounded-xl p-2 text-center transition-colors ${
+                  selectedDesktopPath === '__desktop_tp__'
+                    ? 'bg-white/20 ring-1 ring-white/40'
+                    : 'hover:bg-white/10'
+                }`}
+              >
+                <span className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-sky-900/85 text-white shadow-md ring-1 ring-white/15">
+                  <Folder className="h-5 w-5 text-sky-300" />
+                  <span className="absolute -right-1 -top-1 rounded-full bg-sky-600 px-1.5 font-mono text-[9px] font-bold">
+                    {desktopTpItems.length}
+                  </span>
+                </span>
+                <span className="w-full truncate text-[11px] font-semibold text-white drop-shadow">
+                  Desktop TP
+                </span>
+              </button>
+
               {/* Live ~/Bureau files & folders synced with VFS */}
               {bureauItems.map((item) => {
                 const selected = selectedDesktopPath === item.path;
@@ -1005,7 +1134,158 @@ export default function UbuntuDesktop({
                   </button>
                 );
               })}
+
+              {/* User-created ~/Desktop items also surfaced directly on Desktop */}
+              {desktopTpItems
+                .filter((item) => item.name !== 'tuto.txt')
+                .map((item) => {
+                  const selected = selectedDesktopPath === item.path;
+                  return (
+                    <button
+                      key={item.path}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedDesktopPath(item.path);
+                      }}
+                      onDoubleClick={() => {
+                        if (item.node.type === 'dir') {
+                          openAppWindow('files', { initialPath: item.path, forceNew: true });
+                        } else {
+                          openAppWindow('editor', {
+                            initialFilePath: item.path,
+                            forceNew: true,
+                          });
+                        }
+                      }}
+                      className={`flex w-20 flex-col items-center gap-1 rounded-xl p-2 text-center transition-colors ${
+                        selected ? 'bg-white/20 ring-1 ring-white/40' : 'hover:bg-white/10'
+                      }`}
+                    >
+                      <span className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-black/35 text-white shadow-md backdrop-blur-xs ring-1 ring-sky-400/35">
+                        {item.node.type === 'dir' ? (
+                          <Folder className="h-5 w-5 text-sky-300" />
+                        ) : (
+                          <FileText className="h-5 w-5 text-emerald-300" />
+                        )}
+                        <span className="absolute -bottom-1 rounded bg-sky-600 px-1 text-[8px] font-bold uppercase">
+                          TP
+                        </span>
+                      </span>
+                      <span className="w-full truncate text-[11px] font-semibold text-white drop-shadow">
+                        {item.name}
+                      </span>
+                    </button>
+                  );
+                })}
             </div>
+          )}
+
+          {/* Live Terminal ↔ Desktop Conky-style Sync HUD */}
+          {showDesktopHud ? (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="hidden md:flex absolute right-3 top-3 z-10 w-72 flex-col gap-2.5 rounded-2xl border border-white/15 bg-[#190c16]/75 p-3 text-[11px] text-white shadow-xl backdrop-blur-md"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2">
+                <div className="flex items-center gap-1.5 font-semibold text-slate-100">
+                  <Activity className="h-3.5 w-3.5 text-[#E95420]" />
+                  <span>Terminal ↔ Bureau en direct</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowDesktopHud(false)}
+                  aria-label="Masquer le moniteur bureau"
+                  className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-white"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px] text-slate-300">
+                  <span>Répertoire actif (cwd)</span>
+                  <span className="font-mono text-[#ff8a62]">{vfs.currentUser}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openAppWindow('files', { initialPath: vfs.cwd, forceNew: true })}
+                  className="flex w-full items-center justify-between gap-2 rounded-lg bg-black/30 px-2.5 py-1.5 text-left font-mono text-[11px] text-emerald-300 hover:bg-black/45"
+                  title="Ouvrir ce dossier dans Fichiers"
+                >
+                  <span className="truncate">{vfs.cwd}</span>
+                  <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[#E95420]" />
+                </button>
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10px] text-slate-300">
+                  <span>Contenu actuel ({cwdItems.length})</span>
+                  <button
+                    type="button"
+                    onClick={tileTerminalAndFiles}
+                    className="text-[#ff8a62] hover:underline"
+                  >
+                    Côte à côte
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto terminal-scroll">
+                  {cwdItems.slice(0, 12).map((item) => (
+                    <button
+                      key={item.path}
+                      type="button"
+                      onClick={() =>
+                        item.node.type === 'dir'
+                          ? openAppWindow('files', { initialPath: item.path, forceNew: true })
+                          : openAppWindow('editor', { initialFilePath: item.path, forceNew: true })
+                      }
+                      className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 font-mono text-[10px] hover:border-[#E95420] hover:bg-white/15"
+                    >
+                      {item.node.type === 'dir' ? (
+                        <Folder className="h-2.5 w-2.5 text-[#ff865c]" />
+                      ) : (
+                        <FileText className="h-2.5 w-2.5 text-sky-300" />
+                      )}
+                      <span className="max-w-[100px] truncate">{item.name}</span>
+                    </button>
+                  ))}
+                  {cwdItems.length === 0 && (
+                    <span className="text-[10px] text-slate-400">Dossier vide</span>
+                  )}
+                </div>
+              </div>
+
+              {vfs.recentModifiedFiles && vfs.recentModifiedFiles.length > 0 && (
+                <div className="space-y-1 border-t border-white/10 pt-2">
+                  <div className="text-[10px] text-slate-300">Dernières actions VFS</div>
+                  <div className="space-y-1 max-h-24 overflow-y-auto terminal-scroll">
+                    {vfs.recentModifiedFiles.slice(0, 4).map((rec, i) => (
+                      <div
+                        key={`${rec.path}-${i}`}
+                        className="flex items-center justify-between gap-2 rounded bg-white/5 px-2 py-1 text-[10px]"
+                      >
+                        <span className="truncate font-mono text-slate-200">{rec.path}</span>
+                        <span className="shrink-0 rounded bg-[#E95420]/25 px-1.5 py-0.5 font-semibold text-[#ff9f7d]">
+                          {rec.action}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowDesktopHud(true);
+              }}
+              className="hidden md:inline-flex absolute right-3 top-3 z-10 items-center gap-1.5 rounded-full border border-white/15 bg-[#190c16]/80 px-3 py-1.5 text-[11px] font-semibold text-white shadow-lg backdrop-blur-md hover:bg-[#190c16]"
+            >
+              <Activity className="h-3.5 w-3.5 text-[#E95420]" />
+              <span>Moniteur Terminal</span>
+            </button>
           )}
 
           {/* Selected desktop item mobile/quick action pill */}
@@ -1023,8 +1303,12 @@ export default function UbuntuDesktop({
                     openAppWindow('terminal');
                   } else if (selectedDesktopPath === '__trash__') {
                     openAppWindow('files', { initialPath: 'trash:///' });
+                  } else if (selectedDesktopPath === '__desktop_tp__') {
+                    openAppWindow('files', { initialPath: `${homeDir}/Desktop`, forceNew: true });
                   } else {
-                    const found = bureauItems.find((i) => i.path === selectedDesktopPath);
+                    const found =
+                      bureauItems.find((i) => i.path === selectedDesktopPath) ||
+                      desktopTpItems.find((i) => i.path === selectedDesktopPath);
                     if (found?.node.type === 'dir') {
                       openAppWindow('files', { initialPath: found.path, forceNew: true });
                     } else if (found) {
@@ -1173,7 +1457,7 @@ export default function UbuntuDesktop({
                     ? { zIndex: win.zIndex, left: 6, top: 6, right: 6, bottom: 6 }
                     : {
                         zIndex: win.zIndex,
-                        left: win.x,
+                        left: `clamp(6px, ${win.x}px, max(6px, calc(100% - 310px)))`,
                         top: win.y,
                         width: win.width,
                         height: win.height,
@@ -1274,6 +1558,7 @@ export default function UbuntuDesktop({
                         })
                       }
                       onOpenPathInTerminal={handleOpenPathInTerminal}
+                      onSyncTerminalCwd={(dirPath) => onExecute(`cd "${dirPath}"`)}
                     />
                   )}
 

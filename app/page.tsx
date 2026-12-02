@@ -9,7 +9,7 @@ import React, {
   useSyncExternalStore,
 } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ArrowRight, BookOpen, Terminal as TerminalIcon, CheckSquare, Sparkles, Trophy, X, GraduationCap, Lock, Monitor } from 'lucide-react';
+import { ArrowRight, BookOpen, Terminal as TerminalIcon, CheckSquare, Sparkles, GraduationCap, Lock, Monitor } from 'lucide-react';
 import TopNav, { AppTab } from '@/components/TopNav';
 import LinuxTerminal, { TerminalEntry } from '@/components/LinuxTerminal';
 import DailyChallengeCard from '@/components/DailyChallengeCard';
@@ -19,6 +19,7 @@ import ExercisesWorkbench from '@/components/ExercisesWorkbench';
 import CommandAtlas from '@/components/CommandAtlas';
 import SimulatorsView from '@/components/SimulatorsView';
 import UbuntuDesktop from '@/components/ubuntu/UbuntuDesktop';
+import ToastStack, { AppToastItem } from '@/components/ToastStack';
 import ExamModal from '@/components/ExamModal';
 import BadgesModal from '@/components/BadgesModal';
 import DuelModal from '@/components/DuelModal';
@@ -42,7 +43,6 @@ import { EXERCISE_SERIES } from '@/lib/data/exercises';
 import { COURSE_MODULES } from '@/lib/data/courses';
 import {
   BADGE_DEFINITIONS,
-  BadgeDefinition,
   evaluateBadges,
 } from '@/lib/data/badges';
 import {
@@ -157,7 +157,7 @@ export default function HomePage() {
   const [inviteRoomCode, setInviteRoomCode] = useState<string | null>(null);
   const [isCompetitionActive, setIsCompetitionActive] = useState(false);
   const [competitionCheatSignal, setCompetitionCheatSignal] = useState(0);
-  const [badgeToast, setBadgeToast] = useState<BadgeDefinition | null>(null);
+  const [toasts, setToasts] = useState<AppToastItem[]>([]);
   const [terminalFocusSignal, setTerminalFocusSignal] = useState(0);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [learningMode, setLearningMode] = useState(false);
@@ -175,7 +175,8 @@ export default function HomePage() {
     left: number;
   } | null>(null);
   const selectionBtnRef = useRef<HTMLButtonElement>(null);
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const toastSeqRef = useRef<number>(0);
 
   const userStats = useSyncExternalStore(
     subscribeUserStats,
@@ -340,12 +341,35 @@ export default function HomePage() {
   }, [activeTab, duelOpen]);
 
   useEffect(() => {
+    const timers = toastTimersRef.current;
     return () => {
-      if (toastTimerRef.current) {
-        clearTimeout(toastTimerRef.current);
-      }
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
     };
   }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    const existing = toastTimersRef.current.get(id);
+    if (existing) {
+      clearTimeout(existing);
+      toastTimersRef.current.delete(id);
+    }
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const pushToast = useCallback(
+    (toast: Omit<AppToastItem, 'id'>, durationMs = 4800) => {
+      toastSeqRef.current += 1;
+      const id = `toast-${toastSeqRef.current}`;
+      setToasts((prev) => [...prev.slice(-3), { ...toast, id }]);
+      const timer = setTimeout(() => {
+        toastTimersRef.current.delete(id);
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, durationMs);
+      toastTimersRef.current.set(id, timer);
+    },
+    []
+  );
 
   const totalSteps = useMemo(
     () => EXERCISE_SERIES.reduce((acc, s) => acc + s.steps.length, 0),
@@ -413,18 +437,21 @@ export default function HomePage() {
       );
       if (newlyUnlocked.length > 0) {
         playBadgeUnlockSound();
-        setBadgeToast(newlyUnlocked[0].badge);
-        if (toastTimerRef.current) {
-          clearTimeout(toastTimerRef.current);
-        }
-        toastTimerRef.current = setTimeout(() => {
-          setBadgeToast(null);
-        }, 4500);
+        newlyUnlocked.slice(0, 2).forEach((item) => {
+          pushToast({
+            kind: 'badge',
+            kicker: 'Nouveau badge débloqué',
+            title: item.badge.title,
+            subtitle: item.badge.subtitle,
+            actionLabel: 'Voir',
+            onAction: () => setBadgesOpen(true),
+          });
+        });
         return true;
       }
       return false;
     },
-    [seriesStepsMap, totalSteps]
+    [seriesStepsMap, totalSteps, pushToast]
   );
 
   const handleSelectTab = useCallback(
@@ -522,9 +549,13 @@ export default function HomePage() {
         }
       }
 
+      const trulyNewStepIds = newlySolved.filter(
+        (id) => !current.solvedStepIds.includes(id)
+      );
+
       const nextSolved =
-        newlySolved.length > 0
-          ? Array.from(new Set([...current.solvedStepIds, ...newlySolved]))
+        trulyNewStepIds.length > 0
+          ? Array.from(new Set([...current.solvedStepIds, ...trulyNewStepIds]))
           : current.solvedStepIds;
 
       updateTerminalSession((prev) => ({
@@ -535,8 +566,53 @@ export default function HomePage() {
         hasUsedRoot: nextRoot,
       }));
 
+      // Push TP step / series completion toast notifications
+      if (trulyNewStepIds.length > 0) {
+        const newSet = new Set(trulyNewStepIds);
+        for (const series of EXERCISE_SERIES) {
+          const matchedInSeries = series.steps.filter((st) => newSet.has(st.id));
+          if (matchedInSeries.length === 0) continue;
+
+          const wasSeriesComplete = series.steps.every((st) =>
+            current.solvedStepIds.includes(st.id)
+          );
+          const isSeriesCompleteNow = series.steps.every((st) =>
+            nextSolved.includes(st.id)
+          );
+          const solvedInSeriesCount = series.steps.filter((st) =>
+            nextSolved.includes(st.id)
+          ).length;
+
+          if (!wasSeriesComplete && isSeriesCompleteNow) {
+            pushToast({
+              kind: 'tp_series',
+              kicker: 'Série de TP terminée !',
+              title: series.title,
+              subtitle: `${series.steps.length}/${series.steps.length} étapes validées avec succès`,
+              actionLabel: activeTab !== 'exercices' ? 'Voir TP' : undefined,
+              onAction:
+                activeTab !== 'exercices' ? () => setActiveTab('exercices') : undefined,
+            });
+          } else {
+            const firstStep = matchedInSeries[0];
+            pushToast({
+              kind: 'tp_step',
+              kicker:
+                matchedInSeries.length > 1
+                  ? `${matchedInSeries.length} étapes de TP réussies !`
+                  : 'Travaux Pratiques · Étape réussie',
+              title: firstStep.prompt,
+              subtitle: `${series.title} (${solvedInSeriesCount}/${series.steps.length})`,
+              actionLabel: activeTab !== 'exercices' ? 'Voir TP' : undefined,
+              onAction:
+                activeTab !== 'exercices' ? () => setActiveTab('exercices') : undefined,
+            });
+          }
+        }
+      }
+
       let badgeUnlocked = false;
-      if (newlySolved.length > 0 || nextRoot !== current.hasUsedRoot) {
+      if (trulyNewStepIds.length > 0 || nextRoot !== current.hasUsedRoot) {
         badgeUnlocked = triggerBadgeCheck(
           {
             solvedStepIds: current.solvedStepIds,
@@ -564,6 +640,12 @@ export default function HomePage() {
         dailyChallenge.challenge.validate(res.nextState, cmdForValidation)
       ) {
         markDailySolvedInStore(dailyChallenge.dateKey);
+        pushToast({
+          kind: 'daily',
+          kicker: 'Défi du jour réussi !',
+          title: dailyChallenge.challenge.categoryLabel,
+          subtitle: dailyChallenge.challenge.prompt,
+        });
       }
 
       if (res.exit) {
@@ -579,7 +661,7 @@ export default function HomePage() {
 
       return res.nextState;
     },
-    [triggerBadgeCheck, dailyChallenge, solvedDailyKey]
+    [triggerBadgeCheck, dailyChallenge, solvedDailyKey, pushToast, activeTab]
   );
 
   const handleCancelAuth = useCallback(() => {
@@ -653,14 +735,46 @@ export default function HomePage() {
   const handleToggleStepSolved = useCallback(
     (stepId: string) => {
       const current = getTerminalSessionSnapshot();
-      const nextSolved = current.solvedStepIds.includes(stepId)
+      const wasSolved = current.solvedStepIds.includes(stepId);
+      const nextSolved = wasSolved
         ? current.solvedStepIds.filter((id) => id !== stepId)
         : [...current.solvedStepIds, stepId];
       updateTerminalSession((prev) => ({
         ...prev,
         solvedStepIds: nextSolved,
       }));
-      triggerBadgeCheck(
+
+      if (!wasSolved) {
+        for (const series of EXERCISE_SERIES) {
+          const step = series.steps.find((st) => st.id === stepId);
+          if (!step) continue;
+          const isSeriesCompleteNow = series.steps.every((st) =>
+            nextSolved.includes(st.id)
+          );
+          const solvedInSeriesCount = series.steps.filter((st) =>
+            nextSolved.includes(st.id)
+          ).length;
+
+          if (isSeriesCompleteNow) {
+            pushToast({
+              kind: 'tp_series',
+              kicker: 'Série de TP terminée !',
+              title: series.title,
+              subtitle: `${series.steps.length}/${series.steps.length} étapes validées avec succès`,
+            });
+          } else {
+            pushToast({
+              kind: 'tp_step',
+              kicker: 'Travaux Pratiques · Étape validée',
+              title: step.prompt,
+              subtitle: `${series.title} (${solvedInSeriesCount}/${series.steps.length})`,
+            });
+          }
+          break;
+        }
+      }
+
+      const unlocked = triggerBadgeCheck(
         {
           solvedStepIds: current.solvedStepIds,
           exploredModuleIds: current.exploredModuleIds,
@@ -674,14 +788,31 @@ export default function HomePage() {
           hasUsedRoot: current.hasUsedRoot,
         }
       );
+      if (!wasSolved && !unlocked) {
+        playCommandSuccessSound();
+      }
     },
-    [triggerBadgeCheck]
+    [triggerBadgeCheck, pushToast]
+  );
+
+  const handleDrillSolved = useCallback(
+    (drillTitle: string, round: number) => {
+      playCommandSuccessSound();
+      pushToast({
+        kind: 'tp_step',
+        kicker: `Répétition TP · Manche #${round}`,
+        title: 'Défi pratique réussi !',
+        subtitle: drillTitle,
+      });
+    },
+    [pushToast]
   );
 
   const handleToggleModuleComplete = useCallback(
     (moduleId: string) => {
       const current = getTerminalSessionSnapshot();
-      const nextCompleted = current.completedModules.includes(moduleId)
+      const wasCompleted = current.completedModules.includes(moduleId);
+      const nextCompleted = wasCompleted
         ? current.completedModules.filter((id) => id !== moduleId)
         : [...current.completedModules, moduleId];
       const nextExplored = current.exploredModuleIds.includes(moduleId)
@@ -693,7 +824,23 @@ export default function HomePage() {
         completedModules: nextCompleted,
         exploredModuleIds: nextExplored,
       }));
-      triggerBadgeCheck(
+
+      if (!wasCompleted) {
+        const mod = COURSE_MODULES.find((m) => m.id === moduleId);
+        if (mod) {
+          const allDone = nextCompleted.length >= COURSE_MODULES.length;
+          pushToast({
+            kind: 'module',
+            kicker: allDone ? 'Programme complet terminé !' : 'Module de cours terminé !',
+            title: `${mod.number} · ${mod.title}`,
+            subtitle: `${nextCompleted.length}/${COURSE_MODULES.length} modules maîtrisés`,
+            actionLabel: 'Faire les TP',
+            onAction: () => setActiveTab('exercices'),
+          });
+        }
+      }
+
+      const unlocked = triggerBadgeCheck(
         {
           solvedStepIds: current.solvedStepIds,
           exploredModuleIds: current.exploredModuleIds,
@@ -707,8 +854,11 @@ export default function HomePage() {
           hasUsedRoot: current.hasUsedRoot,
         }
       );
+      if (!wasCompleted && !unlocked) {
+        playCommandSuccessSound();
+      }
     },
-    [triggerBadgeCheck]
+    [triggerBadgeCheck, pushToast]
   );
 
   const handleRunFromReference = useCallback(
@@ -1108,6 +1258,7 @@ export default function HomePage() {
                   onReset={handleResetVfs}
                   onCloseSession={handleCloseTerminal}
                   onToggleStepSolved={handleToggleStepSolved}
+                  onDrillSolved={handleDrillSolved}
                   onAskLia={handleAskLia}
                   disableGlobalShortcuts={
                     assistantOpen ||
@@ -1187,51 +1338,8 @@ export default function HomePage() {
         </AnimatePresence>
       </main>
 
-      {/* Badge Unlock Toast */}
-      <AnimatePresence>
-        {badgeToast && (
-          <motion.div
-            initial={{ opacity: 0, y: 16, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 12, scale: 0.96 }}
-            transition={{ duration: 0.2 }}
-            className="fixed bottom-32 left-3 right-3 z-50 flex items-center gap-3 rounded-xl border border-emerald-300 bg-white p-3 shadow-xl sm:bottom-20 sm:left-5 sm:right-auto sm:max-w-sm sm:p-3.5 md:bottom-5 dark:border-emerald-700/80 dark:bg-slate-900"
-          >
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400">
-              <Trophy className="h-5 w-5" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
-                Nouveau badge débloqué
-              </p>
-              <p className="truncate font-display text-sm font-bold text-slate-900 dark:text-slate-100">
-                {badgeToast.title}
-              </p>
-              <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                {badgeToast.subtitle}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setBadgeToast(null);
-                setBadgesOpen(true);
-              }}
-              className="shrink-0 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
-            >
-              Voir
-            </button>
-            <button
-              type="button"
-              onClick={() => setBadgeToast(null)}
-              aria-label="Fermer la notification"
-              className="shrink-0 rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Progression & Badge Toast Notifications */}
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
 
       <OfflineIndicator />
 

@@ -39,6 +39,7 @@ interface ExercisesWorkbenchProps {
   onReset: () => void;
   onCloseSession?: () => void;
   onToggleStepSolved: (stepId: string) => void;
+  onDrillSolved?: (drillTitle: string, round: number) => void;
   onAskLia: (question: string, exerciseMeta?: { title: string; prompt: string }) => void;
   disableGlobalShortcuts?: boolean;
   trainingMode: boolean;
@@ -58,6 +59,7 @@ export default function ExercisesWorkbench({
   onReset,
   onCloseSession,
   onToggleStepSolved,
+  onDrillSolved,
   onAskLia,
   disableGlobalShortcuts = false,
   trainingMode,
@@ -122,6 +124,7 @@ export default function ExercisesWorkbench({
       if (activeDrill.validate(nextState, cmdForValidation)) {
         setDrillSolvedIds((prev) => ({ ...prev, [activeDrill.id]: true }));
         setTotalDrillCompleted((c) => c + 1);
+        onDrillSolved?.(activeDrill.prompt, roundNumber);
       } else if (!isPassiveCommand) {
         setDrillFailedAttempts((prev) => ({
           ...prev,
